@@ -67,3 +67,6 @@ experiments/WORK-449/void_run_*/
 
 # ---- 上游模型 checkpoint（体积大，可由训练脚本重建） ----
 vendor/PRISM-VQ/checkpoints/
+
+# ---- WORK-674：数据快照 parquet 不入库（体积大，可由 scripts/work674_build_data.py 重建） ----
+/experiments/WORK-674/data/*.parquet
