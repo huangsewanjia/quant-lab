@@ -77,8 +77,9 @@ def verdict(metrics, recomp, logs):
                     positives.append(g)
             no_inc[seed] = None if len(vals) < 4 else bool(sum(vals) / 4 <= 0 or not positives)
             sig[seed] = positives
-        rev_both = all(
-            any(dl.get(f"{split}_{s}_{g}", {}).get("delta_cagr", 0) > 0
+        # prereg §1.2: 翻案 <=> exists a group significant (Δ>0, t>1.96) in BOTH seeds
+        rev_both = any(
+            all(dl.get(f"{split}_{s}_{g}", {}).get("delta_cagr", 0) > 0
                 and dl.get(f"{split}_{s}_{g}", {}).get("delta_nw1_t", 0) > 1.96 for s in SEEDS)
             for g in GROUPS)
         gate_ok = all(l["best_valid_acc"] > 0.505 for l in logs.values() if l)
@@ -86,7 +87,7 @@ def verdict(metrics, recomp, logs):
             v = "复现（进）" if all(t1.values()) else ("复现（退）" if not any(t1.values()) else "未复现")
         else:
             v = "未复现"
-        if rev_both:
+        if rev_both and gate_ok:
             v = "未复现（T2 与原文相反）"
         out[split] = {"t1": t1, "no_inc": no_inc, "sig": sig, "rev_both": rev_both,
                       "gate_ok": gate_ok, "verdict": v}
