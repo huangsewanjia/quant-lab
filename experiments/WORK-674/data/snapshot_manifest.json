@@ -14,12 +14,12 @@
   "limit_rows": 6042839,
   "st_intervals": 1213,
   "file_sha256": {
-    "panel.parquet": "2cfdb873b34db2e09e1edc87921c6e528907be7d571aebc1cec49acd0e5d24ef",
-    "suspend.parquet": "fdf03e7307060183d6d75bd2080323d8d5e42c450f10cb075b88624b7daeb926",
-    "limits.parquet": "131aae522a7e289b6ba2a99e9adbf2987369274bb054a5fbc08bef708f918872",
+    "panel.parquet": "f3d180a4edcc671b8aedf9d1aa982705a1dee55d3ae0fc9134ca478e1e2901dc",
+    "suspend.parquet": "d9a04c5481a042edd6051e6cad7c0643b92bae6c31cf8d3ced8a98503169d1b2",
+    "limits.parquet": "94c38d9ed4f4e55805f11270b90d82ba310bb81dc8ded2ed24f2b577e1ef0a56",
     "st_intervals.parquet": "d4757919c62f5ad70555fe44320dc649ddbbe14dcbc20000b6eef905b867f78f",
     "universe.parquet": "93c752d9d1a16bfae489aed20cbecb63a1e5918cb50bd034bdb7570a27dc75c8"
   },
-  "snapshot_sha256": "eafab19ee9c8854b5b59e7842bfe33c4d9a78c27ee2294657cb8985956b56fa6",
-  "built_at": "2026-11-29T02:37:15.378543+00:00"
+  "snapshot_sha256": "bc04f28a6af8d42b0daa5c798b760f8968d6e1d13151bed6830a42b4b73b77e2",
+  "built_at": "2026-11-29T02:40:55.456921+00:00"
 }
