@@ -21,7 +21,7 @@ import torch.nn as nn
 from work674_panel import EXP, build_index
 from work674_render import SPEC_CHANNELS, render_batch
 
-torch.set_num_threads(8)
+torch.set_num_threads(int(os.environ.get("TORCH_THREADS", "8")))
 CH = (16, 32, 64, 64)
 
 
@@ -141,6 +141,7 @@ def run(spec: str, seed: int, epochs: int, dates_per_epoch: int, lr: float,
            "date_pool_size": int(len(date_pool)), "pool_samples": int(len(pool["stock"])),
            "valid_samples": int(len(va["stock"])), "channels": channels, "arch": list(CH),
            "lr": lr, "batch": 256, "weight_decay": 1e-2, "optimizer": "AdamW",
+           "torch_threads": torch.get_num_threads(),
            "snapshot_sha256": snap["snapshot_sha256"], "git_commit": commit,
            "degraded": {"triggered": False, "reason": None, "epochs_used": epochs},
            "history": []}
@@ -150,7 +151,7 @@ def run(spec: str, seed: int, epochs: int, dates_per_epoch: int, lr: float,
     for ep in range(epochs):
         model.train()
         tt = time.time()
-        rng_ep = np.random.RandomState(seed * 100003 + ep)   # date draw only (v1.1 §2)
+        rng_ep = np.random.RandomState((seed + 7919 * ep) % (2**32 - 1))  # date draw only (v1.1 §2)
         pick = rng_ep.choice(date_pool, size=min(dates_per_epoch, len(date_pool)), replace=False)
         idx = np.flatnonzero(np.isin(pool["date_pos"], pick))
         order = idx.copy()

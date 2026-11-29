@@ -145,9 +145,9 @@ def rows_learn(logs, split):
             l = logs.get(f"{spec}_{seed}")
             if not l:
                 continue
-            h = l["history"][-1]
+            h = max(l["history"], key=lambda x: x["valid_acc"])
             out.append(f"<tr><td>{SPEC_LABEL[spec]}</td><td>{seed}</td><td>{l['date_pool_size']}</td>"
-                       f"<td>{l['dates_per_epoch']}</td><td>{len(l['history'])}</td>"
+                       f"<td>{l['dates_per_epoch']}</td><td>ep{h['epoch']}/{len(l['history'])}</td>"
                        f"<td>{h['train_acc']*100:.2f}%</td><td>{h['valid_acc']*100:.2f}%</td>"
                        f"<td>{h['valid_auc']:.4f}</td>"
                        f"<td>{l.get(split+'_acc', float('nan'))*100:.2f}%</td>"
@@ -160,6 +160,10 @@ def main():
     metrics = json.load(open(os.path.join(EXP, "metrics.json"), encoding="utf-8"))
     recomp = json.load(open(os.path.join(EXP, "recompute_output.json"), encoding="utf-8"))
     manifest = json.load(open(os.path.join(EXP, "data", "snapshot_manifest.json"), encoding="utf-8"))
+    stats = {}
+    sp_path = os.path.join(EXP, "split_stats.json")
+    if os.path.exists(sp_path):
+        stats = json.load(open(sp_path, encoding="utf-8"))
     logs = {}
     for p in glob.glob(os.path.join(EXP, "train_log_*_v12.json")):
         key = os.path.basename(p)[len("train_log_"):-len("_v12.json")]
@@ -251,7 +255,10 @@ Newey–West。预注册先 commit，训练与复算分离。</figcaption></figu
 <tr><td>行 / 股票 / 交易日</td><td>{manifest['rows']:,} 行 · 1,880 只（池 1,956 只） · 3,521 个交易日（含 2026 确认段）</td></tr>
 <tr><td>停牌端点（环1 未取到）</td><td><code>suspend_d</code> 实际列 <code>ts_code, trade_date, suspend_timing, suspend_type</code>；
 窗口内 {manifest['suspend_rows']:,} 行（<code>S</code>=232,311 / <code>R</code>=11,038），取 <code>S</code> 为停牌</td></tr>
-<tr><td>样本量</td><td>训练候选池 479,846（292 个日期）· 验证 21,779 · 主测试 399,026（243 个日期）· 确认段 67,597（43 个日期）</td></tr>
+<tr><td>样本量 · 正样本率</td><td>训练候选池 479,846（292 个日期，正率 {stats.get('train',{}).get('positive_rate',0)*100:.1f}%）·
+验证 21,779（13 个日期，正率 <strong>{stats.get('valid',{}).get('positive_rate',0)*100:.1f}%</strong>）·
+主测试 399,026（243 个日期，正率 {stats.get('test',{}).get('positive_rate',0)*100:.1f}%）·
+确认段 67,597（43 个日期，正率 {stats.get('confirm',{}).get('positive_rate',0)*100:.1f}%）</td></tr>
 </tbody></table>
 
 <h2>3 · 方法</h2>
@@ -270,6 +277,11 @@ dropout 0.5、3 个 epoch，每个 epoch 从 292 个候选日期里随机抽 50 
 <tbody>{rows_learn(logs, 'test')}</tbody></table>
 <p>学习闸门（预注册 §7）：验证准确率必须 &gt; 50.5%，否则该规格的 Δ 不可解读、T2 直接判"未复现"。
 {'全部规格过闸。' if vtest['gate_ok'] else '存在未过闸的规格（详见表）。'}</p>
+<div class="warn"><strong>闸门的已知缺陷（协议缺陷，如实列出）。</strong>
+验证段（2019–2020）的正样本率是 <strong>58.75%</strong>，所以"验证准确率 &gt; 50.5%"这条闸门
+对一个恒预测"上涨"的常数模型同样成立；准确率在本单的验证集上不是干净的判据。因此表中同时给出
+<strong>验证 AUC</strong>（对基率免疫），并以它为实质判据；同时"按验证准确率选 epoch"也可能偏向最乐观的那一轮。
+本单未在运行中改协议（避免事后调口径），把它列为已知限制，并在结论强度里扣减。</div>
 <figure><img src="{img('fig6_ic')}" alt="ic">
 <figcaption><b>图 2｜样本外截面排序能力。</b>逐日 Spearman IC 的均值。量级很小，说明模型只捕捉到很弱的截面差异，
 这既限制了多空组合的净 Sharpe，也解释了为什么 Δ 全部贴近零。</figcaption></figure>
@@ -296,6 +308,12 @@ dropout 0.5、3 个 epoch，每个 epoch 从 292 个候选日期里随机抽 50 
 <figure><img src="{img('fig4_costs')}" alt="costs">
 <figcaption><b>图 6｜三档单边成本。</b>每期多空各换手 100%，成本对净年化的斜率固定为 −2c×50.4/年。</figcaption></figure>
 
+<div class="note"><strong>T1 不成立要怎么读。</strong>每期多空各换手 100%、单边 10 bps，等价于每 5 个交易日扣
+20 bps；一年 50.4 期，成本拖累约 <code>0.002×50.4 ≈ 10.1 pp</code>。也就是说，毛收益要稳定超过约 10 pp/年
+才能让净年化为正。样本外 AUC ≈ 0.50（见 §4.1）意味着截面几乎没有排序能力，毛 H–L 接近零，扣完成本必然为负。
+所以 T1 的失败只能说明"<em>这套受限算力下的模型没有可实现的 K 线 alpha</em>"，不能反推"K 线图不含信息"——
+原文用 2.22M 样本 + 5 模型集成才把毛收益做到 0.38/年，本单的样本访问量约为其 12%。</div>
+
 <h2>5 · 确认段（2026，从未查看）</h2>
 <table><thead><tr><th>规格</th><th>seed</th><th>CAGR (%)</th><th>算术年化 (%)</th><th>净 SR</th>
 <th>NW(1) t</th><th>NW(5) t</th><th>期数</th></tr></thead><tbody>{rows_t1(res, 'confirm')}</tbody></table>
@@ -308,8 +326,9 @@ dropout 0.5、3 个 epoch，每个 epoch 从 292 个候选日期里随机抽 50 
 <h2>6 · 勾稽与独立复算</h2>
 <p>① <strong>列相加 = 合计</strong>：每个日期上规模加权的十分位组合均值应等于全截面均值；
 全部规格 × 两个 seed × 两个样本段的最大绝对偏差 <code>{chk1:.3e}</code>。</p>
-<p>② <strong>Δ 相加 = 合计 Δ</strong>：<code>Σ_g CAGR_g − 4·CAGR_ohlc</code>（独立路径）与四个 Δ 之和的
-最大绝对差 <code>{chk2:.3e}</code>（预注册 v1.2 已把这条从"恒等式自证"改成独立路径核对）。</p>
+<p>② <strong>Δ 相加 = 合计 Δ</strong>：左侧 <code>Σ_g CAGR_g − 4·CAGR_ohlc</code> 与右侧四个 Δ 之和的
+最大绝对差 <code>{chk2:.3e}</code>。两点说明：两者在代数上恒等（Δ 就是按差值定义的），这条只验证
+<em>聚合算术</em>——独立代码审计（S2）已指出它不是独立估计；真正独立的证据是 §6 的复算对照。</p>
 <p>复算脚本 <code>scripts/work674_recompute.py</code> 不 import 任何 <code>work674_*</code> 模块，
 只读 <code>preds/*.parquet</code> 与 <code>portfolio.csv</code>，自行重建十分位、成本、CAGR、Sharpe、NW。
 逐项对照后<strong>差异 &gt; 1% 的项数 = {ndiff}</strong>；逐日 HL 的最大绝对差

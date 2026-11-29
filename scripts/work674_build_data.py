@@ -4,7 +4,7 @@ Pulls the frozen A-share panel from quantdb (read-only) and writes a single
 parquet snapshot plus a manifest with sha256. No return computation here.
 
 Universe : stock_basic.market == '主板' and list_date < 2011-01-01  (paper §2.1 cutoff)
-Window   : 2012-06-01 .. 2025-12-31 (warm-up before the 2013-01-04 sample start)
+Window   : 2012-06-01 .. 2026-11-27 (warm-up before 2013-01-04; 2026 block is the confirmatory OOS)
 Prices   : v_daily_qfq (forward-adjusted; see data_contracts/field_dictionary.md §2)
 Extras   : suspend_d flags, stk_limit true limits, namechange-derived ST flags
 """
@@ -21,7 +21,7 @@ import pandas as pd
 DB = "/srv/share/quantdb/db/quantdb.duckdb"
 OUT_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "experiments", "WORK-674", "data")
 WARM_START = "2012-06-01"
-END = "2025-12-31"
+END = "2026-11-27"
 
 
 def main() -> None:
@@ -44,7 +44,7 @@ def main() -> None:
         f"""
         select ts_code, trade_date,
                open_qfq as open, high_qfq as high, low_qfq as low, close_qfq as close,
-               vol, amount
+               close as close_raw, vol, amount
           from v_daily_qfq
          where ts_code in ({ph})
            and trade_date between date '{WARM_START}' and date '{END}'

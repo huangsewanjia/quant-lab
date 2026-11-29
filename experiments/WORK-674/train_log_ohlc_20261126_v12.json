@@ -1,0 +1,98 @@
+{
+  "protocol": "v1.2",
+  "spec": "ohlc",
+  "seed": 20261126,
+  "epochs": 3,
+  "dates_per_epoch": 50,
+  "stride_train": 5,
+  "date_pool_size": 292,
+  "pool_samples": 479846,
+  "valid_samples": 21779,
+  "channels": [
+    0
+  ],
+  "arch": [
+    16,
+    32,
+    64,
+    64
+  ],
+  "lr": 0.0005,
+  "batch": 256,
+  "weight_decay": 0.01,
+  "optimizer": "AdamW",
+  "torch_threads": 8,
+  "snapshot_sha256": "00df69a9fced9326cb397dd0037fb5fe6e3afa599fdb2e3c9a2645616c77810b",
+  "git_commit": "df24b57",
+  "degraded": {
+    "triggered": false,
+    "reason": null,
+    "epochs_used": 3
+  },
+  "history": [
+    {
+      "epoch": 1,
+      "n_dates": 50,
+      "n_samples": 81851,
+      "dates_sha256": "d620b5a611ec25fefa232a1f643cf7d78f789f7af941b831154cc88fd3fe69cf",
+      "first_dates": [
+        "2013-02-01",
+        "2013-02-22",
+        "2013-03-08"
+      ],
+      "train_loss": 0.7639364814995988,
+      "train_acc": 0.5620212337051471,
+      "valid_acc": 0.4624638413150282,
+      "valid_auc": 0.49011912367677574,
+      "train_sec": 132.46,
+      "valid_sec": 14.04,
+      "lr": 0.00037525000000000004
+    },
+    {
+      "epoch": 2,
+      "n_dates": 50,
+      "n_samples": 81364,
+      "dates_sha256": "c4fbf1deb63693e1440a918a6656d31cc531d053f5d3abead828da61712039dd",
+      "first_dates": [
+        "2013-02-01",
+        "2013-04-16",
+        "2013-06-19"
+      ],
+      "train_loss": 0.6648247848364182,
+      "train_acc": 0.5964800157317732,
+      "valid_acc": 0.4839065154506635,
+      "valid_auc": 0.5143870723933861,
+      "train_sec": 141.34,
+      "valid_sec": 15.84,
+      "lr": 0.00012575000000000005
+    },
+    {
+      "epoch": 3,
+      "n_dates": 50,
+      "n_samples": 82150,
+      "dates_sha256": "014f74d5cae77dbb68efaf9d30b06357f270ee524f9dacf523be043166c6637b",
+      "first_dates": [
+        "2013-03-01",
+        "2013-03-29",
+        "2013-04-23"
+      ],
+      "train_loss": 0.6657569842808724,
+      "train_acc": 0.5877297626293366,
+      "valid_acc": 0.4624179255245879,
+      "valid_auc": 0.4957473918288846,
+      "train_sec": 135.22,
+      "valid_sec": 14.33,
+      "lr": 1e-06
+    }
+  ],
+  "test_sec": 258.03,
+  "test_acc": 0.5136457273460877,
+  "test_auc": 0.507520837004144,
+  "test_samples": 399026,
+  "confirm_sec": 43.85,
+  "confirm_acc": 0.5171827152092549,
+  "confirm_auc": 0.5094042054639942,
+  "confirm_samples": 67597,
+  "best_valid_acc": 0.4839065154506635,
+  "total_sec": 760.74
+}

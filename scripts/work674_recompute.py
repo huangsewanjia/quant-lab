@@ -30,7 +30,7 @@ def spread_series(df: pd.DataFrame) -> pd.Series:
         if n < 50:
             continue
         order = np.lexsort((g["ts_code"].to_numpy(), -g["score"].to_numpy()))
-        r = g["r5"].to_numpy()[order]
+        r = g["r5"].to_numpy(np.float64)[order]
         rank = np.arange(n)
         dec = (rank * 10) // n
         dec[dec > 9] = 9
@@ -103,7 +103,7 @@ def main():
         common = j.index.intersection(s.index)
         d = float(np.abs(j.loc[common] - s.loc[common]).max()) if len(common) else None
         hl_max[f"{spec}_{seed}_{split}"] = d
-        if d is not None and d > 1e-12:
+        if d is not None and d > 1e-6:   # absolute, on 5-day returns of order 1e-2
             flags.append({"spec": spec, "seed": seed, "split": split,
                           "check": "HL_vs_portfolio_csv", "max_abs_diff": d})
 

@@ -1,0 +1,34 @@
+{
+  "train": {
+    "samples": 61330,
+    "dates": 37,
+    "stocks": 1875,
+    "positive_rate": 0.4734061633784445,
+    "first_date": "2013-01-04",
+    "last_date": "2018-12-05"
+  },
+  "valid": {
+    "samples": 21779,
+    "dates": 13,
+    "stocks": 1802,
+    "positive_rate": 0.5874925386840535,
+    "first_date": "2019-01-02",
+    "last_date": "2020-12-23"
+  },
+  "test": {
+    "samples": 399026,
+    "dates": 243,
+    "stocks": 1794,
+    "positive_rate": 0.4783222145925328,
+    "first_date": "2021-01-04",
+    "last_date": "2025-12-30"
+  },
+  "confirm": {
+    "samples": 67597,
+    "dates": 43,
+    "stocks": 1665,
+    "positive_rate": 0.4433184904655532,
+    "first_date": "2026-01-05",
+    "last_date": "2026-11-18"
+  }
+}

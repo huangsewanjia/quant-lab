@@ -72,3 +72,8 @@ vendor/PRISM-VQ/checkpoints/
 /experiments/WORK-674/data/*.parquet
 /experiments/WORK-674/panel_cache.pkl
 /experiments/WORK-674/models/*.pt
+
+# ---- WORK-674 交付物例外：组合日收益与报告入库（预测 parquet 也入库，为可核验交付物） ----
+!experiments/WORK-674/portfolio.csv
+!experiments/WORK-674/report.html
+!experiments/WORK-674/preds/*.parquet

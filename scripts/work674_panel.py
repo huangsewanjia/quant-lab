@@ -55,7 +55,7 @@ def _features_one(o, h, l, c, v):
     up = hi.diff()
     dn = -lo.diff()
     pdm = np.where((up > dn) & (up > 0), up, 0.0)
-    mdm = np.where((dn > up) & (dn > 0), dn, 0.0)
+    mdm = np.where((dn >= up) & (dn > 0), dn, 0.0)
     alpha = 1.0 / 10.0
     atr = s(tr).ewm(alpha=alpha, adjust=False).mean()
     pdms = s(pdm).ewm(alpha=alpha, adjust=False).mean()
@@ -237,6 +237,7 @@ def main():
         "train": build_index(P, "2013-01-01", "2018-12-31", 40),
         "valid": build_index(P, "2019-01-01", "2020-12-31", 40),
         "test": build_index(P, "2021-01-01", "2025-12-31", 5),
+        "confirm": build_index(P, "2026-01-01", "2026-11-27", 5),
     }
     for k, v in splits.items():
         nd = len(np.unique(v["date_pos"]))

@@ -38,6 +38,31 @@ def nw_t(x: np.ndarray, lag: int) -> float:
     return float(mu / np.sqrt(max(s, 1e-30) / T))
 
 
+def _avg_rank(a: np.ndarray) -> np.ndarray:
+    order = np.argsort(a, kind="mergesort")
+    r = np.empty(len(a), np.float64)
+    r[order] = np.arange(1, len(a) + 1)
+    s = a[order]
+    i = 0
+    while i < len(s):
+        j = i
+        while j + 1 < len(s) and s[j + 1] == s[i]:
+            j += 1
+        if j > i:
+            r[order[i : j + 1]] = (i + j) / 2.0 + 1
+        i = j + 1
+    return r
+
+
+def rank_ic(score: np.ndarray, label: np.ndarray) -> float:
+    """Spearman correlation, computed as Pearson on average ranks (no scipy)."""
+    a, b = _avg_rank(np.asarray(score, np.float64)), _avg_rank(np.asarray(label, np.float64))
+    a -= a.mean()
+    b -= b.mean()
+    den = np.sqrt((a * a).sum() * (b * b).sum())
+    return float((a * b).sum() / den) if den > 0 else 0.0
+
+
 def decile_frame(df: pd.DataFrame) -> pd.DataFrame:
     out = []
     for d, g in df.groupby("trade_date", sort=True):
@@ -46,7 +71,7 @@ def decile_frame(df: pd.DataFrame) -> pd.DataFrame:
         if n < 50:
             continue
         dec = np.minimum((np.arange(n) * 10) // n, 9)   # 0 = highest score
-        r = g["r5"].to_numpy()
+        r = g["r5"].to_numpy(np.float64)
         dmean = np.array([r[dec == k].mean() for k in range(10)])
         sizes = np.array([(dec == k).sum() for k in range(10)])
         out.append({"trade_date": d, "n": n, "all_mean": r.mean(),
@@ -92,7 +117,7 @@ def main():
             port_rows.append(r)
             entry["n_dates"][split] = int(len(r))
             entry["ic"][split] = float(pd.Series(
-                [gg["score"].corr(gg["label"], method="spearman")
+                [rank_ic(gg["score"].to_numpy(), gg["label"].to_numpy())
                  for _, gg in g.groupby("trade_date")]).mean())
             for c in COSTS:
                 entry["costs"][f"{split}_cost{c}"] = metrics(r["HL"].to_numpy() - 2.0 * c / 1e4)
@@ -138,7 +163,8 @@ def main():
             if f"ohlc_{seed}" not in res:
                 continue
             cagr_b = res[f"ohlc_{seed}"]["costs"].get(f"{split}_cost10", {}).get("cagr")
-            cagrs = [res[f"{g}_{seed}"]["costs"].get(f"{split}_cost10", {}).get("cagr") for g in GROUPED]
+            cagrs = [res.get(f"{g}_{seed}", {}).get("costs", {}).get(f"{split}_cost10", {}).get("cagr")
+                     for g in GROUPED]
             if cagr_b is None or any(c is None for c in cagrs):
                 continue
             lhs_sum = float(sum(cagrs) - 4.0 * cagr_b)

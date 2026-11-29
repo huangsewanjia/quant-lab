@@ -26,7 +26,7 @@ SPECS = list(SPEC_LABEL)
 
 plt.rcParams.update({
     "font.family": "serif",
-    "font.serif": ["DejaVu Serif", "Times New Roman", "SimSun"],
+    "font.serif": ["Noto Serif CJK SC", "DejaVu Serif", "Times New Roman"],
     "font.size": 8,
     "axes.titlesize": 9,
     "axes.labelsize": 8,
@@ -49,13 +49,13 @@ def _png(fig) -> bytes:
     return buf.getvalue()
 
 
-def fig_pipeline() -> bytes:
+def fig_pipeline(rows=6_182_613, days=3521) -> bytes:
     fig, ax = plt.subplots(figsize=(7.0, 1.55))
     ax.set_axis_off()
     ax.set_xlim(0, 100)
     ax.set_ylim(0, 30)
     boxes = [
-        (2, "quantdb 快照\n5.81M 行 / 1,880 只\n3,157 交易日"),
+        (2, f"quantdb 快照\n{rows/1e6:.1f}M 行 / 1,880 只\n{days:,} 交易日"),
         (22, "20 日窗口\n61×60×9 灰度图\n(OHLC/量/指标)"),
         (42, "2D CNN\n4 卷积块\n1.0M 参数"),
         (62, "十分位等权\nD10−D1，持有 5 日\n成本 5/10/15 bps"),
@@ -79,7 +79,7 @@ def fig_spec_returns(metrics) -> bytes:
     w = 0.36
     x = np.arange(len(SPECS))
     for si, seed in enumerate(seeds):
-        vals = [metrics["results"][f"{s}_{seed}"]["cost10"]["ann_geo"] * 100 for s in SPECS]
+        vals = [metrics["results"][f"{s}_{seed}"]["costs"]["test_cost10"]["cagr"] * 100 for s in SPECS]
         ax.bar(x + (si - 0.5) * w, vals, w, color=PALETTE[si], edgecolor="none",
                label=f"seed {seed}", alpha=0.9)
         for xi, v in zip(x + (si - 0.5) * w, vals):
@@ -89,8 +89,8 @@ def fig_spec_returns(metrics) -> bytes:
     ax.set_xticks(x)
     ax.set_xticklabels([SPEC_LABEL[s] for s in SPECS], rotation=12, fontsize=7)
     ax.set_ylabel("净年化收益 (%)")
-    ax.set_title("十分位多空组合净年化（单边 10 bps，2021–2025）", loc="left")
-    ax.legend(fontsize=6.4, loc="upper right")
+    ax.set_title("十分位多空组合净年化（单边 10 bps，2021–2025）", loc="left", pad=16)
+    ax.legend(fontsize=6.4, loc="lower left", bbox_to_anchor=(0.0, 1.0), ncol=2, borderaxespad=0.1)
     ax.text(0.0, -0.30, "判据 T1：净年化 > 0、NW(1) t > 1.96、净 SR ≥ 1.0", transform=ax.transAxes,
             fontsize=6.2, color="#555")
     return _png(fig)
@@ -99,7 +99,8 @@ def fig_spec_returns(metrics) -> bytes:
 def fig_cum(portfolio, seed=42) -> bytes:
     fig, ax = plt.subplots(figsize=(5.4, 2.6))
     for i, s in enumerate(SPECS):
-        g = portfolio[(portfolio.spec == s) & (portfolio.seed == seed)].sort_values("trade_date")
+        g = portfolio[(portfolio.spec == s) & (portfolio.seed == seed) &
+                      (portfolio.split == "test")].sort_values("trade_date")
         if g.empty:
             continue
         net = g["HL"].to_numpy() - 0.002
@@ -116,7 +117,7 @@ def fig_costs(metrics) -> bytes:
     fig, axes = plt.subplots(1, 2, figsize=(6.6, 2.3), sharey=True)
     for ax, seed in zip(axes, (42, 20261126)):
         for i, s in enumerate(SPECS):
-            ys = [metrics["results"][f"{s}_{seed}"][f"cost{c}"]["ann_geo"] * 100 for c in (5, 10, 15)]
+            ys = [metrics["results"][f"{s}_{seed}"]["costs"][f"test_cost{c}"]["cagr"] * 100 for c in (5, 10, 15)]
             ax.plot([5, 10, 15], ys, marker="o", markersize=2.4, linewidth=0.9,
                     color=PALETTE[i], label=SPEC_LABEL[s])
         ax.axhline(0, color="#333", linewidth=0.5)
@@ -136,10 +137,10 @@ def fig_delta(recomp) -> bytes:
     w = 0.36
     x = np.arange(len(groups))
     for si, seed in enumerate((42, 20261126)):
-        d = [recomp["deltas"].get(f"{g}_{seed}") for g in groups]
-        vals = [v["delta_ann_geo_cost10"] * 100 if v else np.nan for v in d]
+        d = [recomp["deltas"].get(f"test_{seed}_{g}") for g in groups]
+        vals = [v["delta_cagr"] * 100 if v else np.nan for v in d]
         ts = [v["delta_nw1_t"] if v else np.nan for v in d]
-        se = [abs(v["delta_ann_geo_cost10"] * 100 / v["delta_nw1_t"]) if v and v["delta_nw1_t"] else 0 for v in d]
+        se = [abs(v["delta_cagr"] * 100 / v["delta_nw1_t"]) if v and v["delta_nw1_t"] else 0 for v in d]
         ax.bar(x + (si - 0.5) * w, vals, w, color=PALETTE[si], alpha=0.9, label=f"seed {seed}")
         ax.errorbar(x + (si - 0.5) * w, vals, yerr=np.array(se) * 1.96, fmt="none",
                     ecolor="#333", elinewidth=0.6, capsize=1.6)
@@ -162,7 +163,7 @@ def struct_learning(metrics) -> bytes:
             k = f"{s}_{seed}"
             if k in metrics["results"]:
                 labels.append(f"{SPEC_LABEL[s]}\n{seed}")
-                vals.append(metrics["results"][k]["ic"])
+                vals.append(metrics["results"][k]["ic"]["test"])
                 cols.append(PALETTE[i])
     ax.bar(range(len(vals)), vals, color=cols, alpha=0.85, edgecolor="none")
     ax.axhline(0, color="#333", linewidth=0.5)
@@ -173,18 +174,41 @@ def struct_learning(metrics) -> bytes:
     return _png(fig)
 
 
+def fig_confirm(metrics) -> bytes:
+    fig, axes = plt.subplots(1, 2, figsize=(6.6, 2.3), sharey=True)
+    for ax, split, title in zip(axes, ("test", "confirm"),
+                                ("2021–2025（第二次查看）", "2026（从未查看）")):
+        vals = [metrics["results"][f"ohlc_{sd}"]["costs"].get(f"{split}_cost10", {}).get("cagr", np.nan) * 100
+                for sd in (42, 20261126)]
+        ax.bar([0, 1], vals, 0.5, color=[PALETTE[0], PALETTE[1]])
+        for x, v in zip([0, 1], vals):
+            if np.isfinite(v):
+                ax.text(x, v + (0.3 if v >= 0 else -0.3), f"{v:.1f}", ha="center",
+                        va="bottom" if v >= 0 else "top", fontsize=6)
+        ax.axhline(0, color="#333", linewidth=0.6)
+        ax.set_xticks([0, 1])
+        ax.set_xticklabels(["seed 42", "seed 20261126"])
+        ax.set_title(title, loc="left")
+    axes[0].set_ylabel("OHLC-only 净年化 (%)")
+    fig.suptitle("OHLC-only 多空组合：主测试段与确认段", x=0.02, ha="left", fontsize=9)
+    fig.tight_layout()
+    return _png(fig)
+
+
 def build_all() -> dict:
     metrics = json.load(open(os.path.join(EXP, "metrics.json"), encoding="utf-8"))
     recomp = json.load(open(os.path.join(EXP, "recompute_output.json"), encoding="utf-8"))
     portfolio = pd.read_csv(os.path.join(EXP, "portfolio.csv"))
     portfolio["trade_date"] = pd.to_datetime(portfolio["trade_date"])
+    man = json.load(open(os.path.join(EXP, "data", "snapshot_manifest.json"), encoding="utf-8"))
     figs = {
-        "fig1_pipeline": fig_pipeline(),
+        "fig1_pipeline": fig_pipeline(man["rows"], man["trading_days"]),
         "fig2_returns": fig_spec_returns(metrics),
         "fig3_cum": fig_cum(portfolio),
         "fig4_costs": fig_costs(metrics),
         "fig5_delta": fig_delta(recomp),
         "fig6_ic": struct_learning(metrics),
+        "fig7_confirm": fig_confirm(metrics),
     }
     os.makedirs(os.path.join(EXP, "figures"), exist_ok=True)
     for k, v in figs.items():
