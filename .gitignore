@@ -70,3 +70,5 @@ vendor/PRISM-VQ/checkpoints/
 
 # ---- WORK-674：数据快照 parquet 不入库（体积大，可由 scripts/work674_build_data.py 重建） ----
 /experiments/WORK-674/data/*.parquet
+/experiments/WORK-674/panel_cache.pkl
+/experiments/WORK-674/models/*.pt

@@ -6,20 +6,20 @@
   "universe_n": 1956,
   "window": [
     "2012-06-01",
-    "2025-12-31"
+    "2026-11-27"
   ],
-  "rows": 5812239,
-  "trading_days": 3303,
-  "suspend_rows": 243349,
-  "limit_rows": 6042839,
+  "rows": 6182613,
+  "trading_days": 3521,
+  "suspend_rows": 244336,
+  "limit_rows": 6414016,
   "st_intervals": 1213,
   "file_sha256": {
-    "panel.parquet": "f3d180a4edcc671b8aedf9d1aa982705a1dee55d3ae0fc9134ca478e1e2901dc",
-    "suspend.parquet": "d9a04c5481a042edd6051e6cad7c0643b92bae6c31cf8d3ced8a98503169d1b2",
-    "limits.parquet": "94c38d9ed4f4e55805f11270b90d82ba310bb81dc8ded2ed24f2b577e1ef0a56",
+    "panel.parquet": "97d3103c0c1574f9f83a0bd905b84468d1467dda7dd5ef95a0209809b6950a32",
+    "suspend.parquet": "d8c3c4b0d505dcc0638097a7463f2aba9d976438597f761cd6302f06c398d313",
+    "limits.parquet": "51660dcacc5269527863a2714de1cd595ccad34a6be76e68b8d33191fbd7372a",
     "st_intervals.parquet": "d4757919c62f5ad70555fe44320dc649ddbbe14dcbc20000b6eef905b867f78f",
     "universe.parquet": "93c752d9d1a16bfae489aed20cbecb63a1e5918cb50bd034bdb7570a27dc75c8"
   },
-  "snapshot_sha256": "bc04f28a6af8d42b0daa5c798b760f8968d6e1d13151bed6830a42b4b73b77e2",
-  "built_at": "2026-11-29T02:40:55.456921+00:00"
+  "snapshot_sha256": "00df69a9fced9326cb397dd0037fb5fe6e3afa599fdb2e3c9a2645616c77810b",
+  "built_at": "2026-11-29T03:03:40.748160+00:00"
 }
