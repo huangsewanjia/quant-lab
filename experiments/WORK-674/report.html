@@ -34,8 +34,8 @@ footer{margin-top:56px;border-top:1px solid var(--rule);padding-top:14px;font-si
 
 <p class="sub">WORK-674 · 量化研究与试验 · 2026-11-29 · 金融研究（单体臂）</p>
 <h1>K 线图够不够？技术指标增量在公开 A 股日频数据上的复现</h1>
-<p class="sub">复现 arXiv:2611.30584v1 · 预注册 v1.0 <code>484c5a8 2026-11-29T10:40:31+08:00</code> · 澄清与确认段 v1.2
-<code>df24b57 2026-11-29T11:07:00+08:00</code> · 报告所据代码 <code>df24b57</code></p>
+<p class="sub">复现 arXiv:2611.30584v1 · 预注册 v1.0 <code>484c5a8 11-29 10:40</code> · 澄清与确认段 v1.2
+<code>df24b57 11-29 11:07</code> · 报告所据代码 <code>30b33e6</code></p>
 
 <div class="verdict">
   <div class="tag">判词（主测试段 2021–2025，两 seed 一致才下判）</div>
@@ -103,8 +103,8 @@ dropout 0.5、3 个 epoch，每个 epoch 从 292 个候选日期里随机抽 50 
 
 <h2>4 · 结果（主测试段 2021–2025）</h2>
 <h3>4.1 模型是否学到东西</h3>
-<table><thead><tr><th>规格</th><th>seed</th><th>候选日期</th><th>每 epoch</th><th>epoch</th>
-<th>末轮训练准确率</th><th>验证准确率</th><th>验证 AUC</th><th>测试准确率</th><th>测试 AUC</th><th>耗时</th></tr></thead>
+<table><thead><tr><th>规格</th><th>seed</th><th>候选日期</th><th>每轮日期</th><th>最优轮</th>
+<th>该轮训练准确率</th><th>验证准确率</th><th>验证 AUC</th><th>测试准确率</th><th>测试 AUC</th><th>耗时</th></tr></thead>
 <tbody><tr><td>OHLC-only</td><td>42</td><td>292</td><td>50</td><td>ep1/3</td><td>58.44%</td><td>57.70%</td><td>0.5171</td><td>48.30%</td><td>0.5037</td><td>11.3 min</td></tr><tr><td>OHLC-only</td><td>20261126</td><td>292</td><td>50</td><td>ep2/3</td><td>59.65%</td><td>48.39%</td><td>0.5144</td><td>51.36%</td><td>0.5075</td><td>12.7 min</td></tr><tr><td>OHLC+Volume</td><td>42</td><td>292</td><td>50</td><td>ep3/3</td><td>60.32%</td><td>56.48%</td><td>0.5607</td><td>50.61%</td><td>0.5187</td><td>17.6 min</td></tr><tr><td>OHLC+Volume</td><td>20261126</td><td>292</td><td>50</td><td>ep1/3</td><td>56.00%</td><td>48.54%</td><td>0.4975</td><td>50.10%</td><td>0.4994</td><td>18.5 min</td></tr><tr><td>OHLC+Trend</td><td>42</td><td>292</td><td>50</td><td>ep3/3</td><td>59.97%</td><td>58.75%</td><td>0.5670</td><td>50.69%</td><td>0.5268</td><td>21.6 min</td></tr><tr><td>OHLC+Trend</td><td>20261126</td><td>292</td><td>50</td><td>ep1/3</td><td>55.56%</td><td>50.72%</td><td>0.5314</td><td>50.20%</td><td>0.5007</td><td>21.9 min</td></tr><tr><td>OHLC+Momentum</td><td>42</td><td>292</td><td>50</td><td>ep3/3</td><td>62.27%</td><td>58.15%</td><td>0.5875</td><td>51.38%</td><td>0.5287</td><td>14.1 min</td></tr><tr><td>OHLC+Momentum</td><td>20261126</td><td>292</td><td>50</td><td>ep2/3</td><td>60.28%</td><td>51.89%</td><td>0.5416</td><td>50.69%</td><td>0.5007</td><td>14.5 min</td></tr><tr><td>OHLC+Volatility</td><td>42</td><td>292</td><td>50</td><td>ep3/3</td><td>59.93%</td><td>58.92%</td><td>0.5691</td><td>50.35%</td><td>0.5251</td><td>14.3 min</td></tr><tr><td>OHLC+Volatility</td><td>20261126</td><td>292</td><td>50</td><td>ep2/3</td><td>58.93%</td><td>48.98%</td><td>0.5057</td><td>51.13%</td><td>0.5075</td><td>15.1 min</td></tr></tbody></table>
 <p>学习闸门（预注册 §7）：验证准确率必须 &gt; 50.5%，否则该规格的 Δ 不可解读、T2 直接判"未复现"。
 存在未过闸的规格（详见表）。</p>
@@ -228,8 +228,8 @@ done
 要让 T1 成立，需要 CAGR&gt;0、NW(1) t&gt;1.96、净 SR≥1.0 三条同时满足——当前 OHLC-only 的 SR 与 t 值都离阈值有距离。</p>
 
 <footer>
-数据快照 sha256 <code>00df69a9fced9326cb397dd0037fb5fe6e3afa599fdb2e3c9a2645616c77810b</code> · 预注册 v1.0 <code>484c5a8 2026-11-29T10:40:31+08:00</code> ·
-v1.2 <code>df24b57 2026-11-29T11:07:00+08:00</code> · 报告代码 <code>df24b57</code> · 2026-11-29。<br>
+数据快照 sha256 <code>00df69a9fced9326cb397dd0037fb5fe6e3afa599fdb2e3c9a2645616c77810b</code> · 预注册 v1.0 <code>484c5a8 11-29 10:40</code> ·
+v1.2 <code>df24b57 11-29 11:07</code> · 报告代码 <code>30b33e6</code> · 2026-11-29。<br>
 本报告为内部研究模拟，撰写方非持牌机构，不构成投资建议与收益承诺。
 </footer>
 </main></body></html>

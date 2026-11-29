@@ -171,10 +171,10 @@ def main():
     v = verdict(metrics, recomp, logs)
     res = metrics["results"]
 
-    commit_v12 = subprocess.run(["git", "-C", REPO, "log", "-1", "--format=%h %cI", "--",
+    commit_v12 = subprocess.run(["git", "-C", REPO, "log", "-1", "--format=%h %cd", "--date=format:%m-%d %H:%M", "--",
                                  "experiments/WORK-674/preregistration_v1.2.md"],
                                 capture_output=True, text=True).stdout.strip()
-    commit_v10 = subprocess.run(["git", "-C", REPO, "log", "-1", "--format=%h %cI", "--",
+    commit_v10 = subprocess.run(["git", "-C", REPO, "log", "-1", "--format=%h %cd", "--date=format:%m-%d %H:%M", "--",
                                  "experiments/WORK-674/preregistration.md"],
                                 capture_output=True, text=True).stdout.strip()
     head = subprocess.run(["git", "-C", REPO, "rev-parse", "--short", "HEAD"],
@@ -272,8 +272,8 @@ dropout 0.5、3 个 epoch，每个 epoch 从 292 个候选日期里随机抽 50 
 
 <h2>4 · 结果（主测试段 2021–2025）</h2>
 <h3>4.1 模型是否学到东西</h3>
-<table><thead><tr><th>规格</th><th>seed</th><th>候选日期</th><th>每 epoch</th><th>epoch</th>
-<th>末轮训练准确率</th><th>验证准确率</th><th>验证 AUC</th><th>测试准确率</th><th>测试 AUC</th><th>耗时</th></tr></thead>
+<table><thead><tr><th>规格</th><th>seed</th><th>候选日期</th><th>每轮日期</th><th>最优轮</th>
+<th>该轮训练准确率</th><th>验证准确率</th><th>验证 AUC</th><th>测试准确率</th><th>测试 AUC</th><th>耗时</th></tr></thead>
 <tbody>{rows_learn(logs, 'test')}</tbody></table>
 <p>学习闸门（预注册 §7）：验证准确率必须 &gt; 50.5%，否则该规格的 Δ 不可解读、T2 直接判"未复现"。
 {'全部规格过闸。' if vtest['gate_ok'] else '存在未过闸的规格（详见表）。'}</p>
