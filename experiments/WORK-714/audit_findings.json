@@ -1,0 +1,215 @@
+{
+  "audit_object": {
+    "experiment": "WORK-714",
+    "snapshot": [
+      {
+        "path": "experiments/WORK-714/products/panel_monthly.parquet",
+        "sha256": "c94a3eac27be73e24acccdb908f059ba2c89b5ccd512ee3cab7d2af54495c0a2",
+        "bytes": 42359708,
+        "rows": 792881,
+        "codes": 5887,
+        "months": 251,
+        "date_range": [
+          "2006-01-25",
+          "2026-11-27"
+        ]
+      }
+    ],
+    "panel_sha256": "c94a3eac27be73e24acccdb908f059ba2c89b5ccd512ee3cab7d2af54495c0a2",
+    "audit_script": "audit/recompute_work714.py",
+    "imports_modeling_module": false
+  },
+  "checks": [
+    {
+      "id": "42:A1_r",
+      "recomputed": 0.9817337777197415,
+      "reported": 0.9817337777197415,
+      "rel_diff": 0.0,
+      "pass": true
+    },
+    {
+      "id": "42:A1_slope",
+      "recomputed": 1.04618946621184,
+      "reported": 1.04618946621184,
+      "rel_diff": 0.0,
+      "pass": true
+    },
+    {
+      "id": "42:A1_nrules",
+      "recomputed": 259.0,
+      "reported": 259.0,
+      "rel_diff": 0.0,
+      "pass": true
+    },
+    {
+      "id": "42:A2_sr_le1",
+      "recomputed": 0.8198632868001741,
+      "reported": 0.8198632868001741,
+      "rel_diff": 0.0,
+      "pass": true
+    },
+    {
+      "id": "42:A2_sr_le2",
+      "recomputed": 0.9516275867154043,
+      "reported": 0.9516275867154043,
+      "rel_diff": 0.0,
+      "pass": true
+    },
+    {
+      "id": "42:A2_delta",
+      "recomputed": 0.1317642999152302,
+      "reported": 0.1317642999152302,
+      "rel_diff": 0.0,
+      "pass": true
+    },
+    {
+      "id": "42:A2_t",
+      "recomputed": 1.2843441031360225,
+      "reported": 1.2843441031360225,
+      "rel_diff": 0.0,
+      "pass": true
+    },
+    {
+      "id": "42:A3_corr_order1",
+      "recomputed": 0.9990126339346516,
+      "reported": 0.9990126339346516,
+      "rel_diff": 0.0,
+      "pass": true
+    },
+    {
+      "id": "42:A3_corr_order2",
+      "recomputed": 0.9984957342320238,
+      "reported": 0.9984957342320238,
+      "rel_diff": 0.0,
+      "pass": true
+    },
+    {
+      "id": "42:A3_corr_order3",
+      "recomputed": 0.9980129488955419,
+      "reported": 0.9980129488955419,
+      "rel_diff": 0.0,
+      "pass": true
+    },
+    {
+      "id": "42:A5_share_order1",
+      "recomputed": 0.7142857142857143,
+      "reported": 0.7142857142857143,
+      "rel_diff": 0.0,
+      "pass": true
+    },
+    {
+      "id": "42:A5_share_order2",
+      "recomputed": 0.6190476190476191,
+      "reported": 0.6190476190476191,
+      "rel_diff": 0.0,
+      "pass": true
+    },
+    {
+      "id": "42:A5_share_order3",
+      "recomputed": 0.2571428571428571,
+      "reported": 0.2571428571428571,
+      "rel_diff": 0.0,
+      "pass": true
+    },
+    {
+      "id": "20261126:A1_r",
+      "recomputed": 0.981735566352235,
+      "reported": 0.981735566352235,
+      "rel_diff": 0.0,
+      "pass": true
+    },
+    {
+      "id": "20261126:A1_slope",
+      "recomputed": 1.046140180048715,
+      "reported": 1.046140180048715,
+      "rel_diff": 0.0,
+      "pass": true
+    },
+    {
+      "id": "20261126:A1_nrules",
+      "recomputed": 259.0,
+      "reported": 259.0,
+      "rel_diff": 0.0,
+      "pass": true
+    },
+    {
+      "id": "20261126:A2_sr_le1",
+      "recomputed": 0.8198021975710637,
+      "reported": 0.8198021975710637,
+      "rel_diff": 0.0,
+      "pass": true
+    },
+    {
+      "id": "20261126:A2_sr_le2",
+      "recomputed": 0.9515772915401622,
+      "reported": 0.9515772915401622,
+      "rel_diff": 0.0,
+      "pass": true
+    },
+    {
+      "id": "20261126:A2_delta",
+      "recomputed": 0.1317750939690986,
+      "reported": 0.1317750939690986,
+      "rel_diff": 0.0,
+      "pass": true
+    },
+    {
+      "id": "20261126:A2_t",
+      "recomputed": 1.2854021757667293,
+      "reported": 1.2854021757667293,
+      "rel_diff": 0.0,
+      "pass": true
+    },
+    {
+      "id": "20261126:A3_corr_order1",
+      "recomputed": 0.9990132593669293,
+      "reported": 0.9990132593669293,
+      "rel_diff": 0.0,
+      "pass": true
+    },
+    {
+      "id": "20261126:A3_corr_order2",
+      "recomputed": 0.9984969251516101,
+      "reported": 0.9984969251516101,
+      "rel_diff": 0.0,
+      "pass": true
+    },
+    {
+      "id": "20261126:A3_corr_order3",
+      "recomputed": 0.9980150576093236,
+      "reported": 0.9980150576093236,
+      "rel_diff": 0.0,
+      "pass": true
+    },
+    {
+      "id": "20261126:A5_share_order1",
+      "recomputed": 0.7142857142857143,
+      "reported": 0.7142857142857143,
+      "rel_diff": 0.0,
+      "pass": true
+    },
+    {
+      "id": "20261126:A5_share_order2",
+      "recomputed": 0.6190476190476191,
+      "reported": 0.6190476190476191,
+      "rel_diff": 0.0,
+      "pass": true
+    },
+    {
+      "id": "20261126:A5_share_order3",
+      "recomputed": 0.2571428571428571,
+      "reported": 0.2571428571428571,
+      "rel_diff": 0.0,
+      "pass": true
+    },
+    {
+      "id": "A4_turnover_independent_recompute",
+      "points": 120,
+      "max_rel_diff": 0.00793650793650788,
+      "pass": true
+    }
+  ],
+  "flags": [],
+  "verdict": "PASS",
+  "n_checks": 27
+}

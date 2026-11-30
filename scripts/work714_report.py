@@ -35,7 +35,7 @@ plt.rcParams.update({
     "figure.dpi": 300,
     "savefig.bbox": "tight",
 })
-C = {1: "#3b6ea5", 2: "#c0504d", 3: "#76923c", "accent": "#8064a2", "grey": "#8c8c8c"}
+C = {1: "#3b6ea5", 2: "#c0504d", 3: "#76923c", 4: "#d9a441", "accent": "#8064a2", "grey": "#8c8c8c"}
 
 m42 = json.loads((PROD / "seed42" / "metrics.json").read_text())
 m2 = json.loads((PROD / "seed20261126" / "metrics.json").read_text())
@@ -65,7 +65,7 @@ def fig_style():
 
 # ---------------- Fig 1：换手预测 vs 实现 ----------------
 fig, ax = fig_style()
-for o in (1, 2, 3):
+for o in (1, 2, 3, 4):
     sub = pr[pr.k == o]
     ax.scatter(sub.to_pred, sub.to_real, s=12, alpha=0.75, color=C[o], linewidths=0,
                label=f"order {o}  (n={len(sub)})")
@@ -285,12 +285,16 @@ NW(1) t = {m42['test2']['nw_t_diff']:.2f} &lt; 1.96）。<br>
 {snap['files'][0]['months']} 个月末 · {snap['files'][0]['date_range'][0]} ~ {snap['files'][0]['date_range'][1]}</td></tr>
 <tr><td>快照 sha256</td><td><code>{snap['files'][0]['sha256']}</code></td></tr>
 <tr><td>训练段（谱 / 持续度 / ridge）</td><td>{m42['timing']['first_formation_month']} ~ 2018-12-31（{m42['timing']['train_months']} 个月；起点由 12 个月动量与两期报表可得性决定）</td></tr>
-<tr><td>样本外（主检验）</td><td>2019-01-01 ~ 2025-12-31（{m42['timing']['oos_months']} 个月）</td></tr>
+<tr><td>样本外（主检验）</td><td>{m42['timing']['oos_months']} 个形成月：2019-01 ~ 2025-12；对应持有收益 2019-02 ~ 2026-01</td></tr>
 <tr><td>信号（7 个，中位字面量）</td><td>SIZE（小）、BM（高）、MOM（12–1 高）、STR（低）、ROE（高）、VOL（低）、AG（低）</td></tr>
 <tr><td>可交易性</td><td>形成日停牌 {int(uni.n_suspended.sum()):,} 个股票月、涨跌停 {int(uni.n_limit_hit.sum()):,} 个股票月已剔除；
 ST {int(uni.n_st.sum()):,} 个股票月剔除</td></tr>
 <tr><td>退市/无行情</td><td>t+1 无行情的股票月记 0 收益，样本外 {m42['timing']['zero_return_stock_months_oos']:,} 个</td></tr>
 </tbody></table>
+<figure><img src="data:image/png;base64,{f_lit}" alt="literal persistence">
+<figcaption><b>图 5</b>　7 个信号的字面量月度持续度：A 股实测 vs 原文 Table 4（美股 1973–2024）。
+方向一致（MOM 与 VOL 最易翻转、账面类最稳定），STR 在两个市场都接近 0；A 股 ROE 的持续度明显低于原文的 0.96。</figcaption></figure>
+
 <p class="note">原文 12 个信号里有 5 个（GP、ISS、BETA、SG、LTR）在 quantdb 无对应字段：<b>未取到，不代理</b>，
 交互空间因此比原文窄（见 §7 偏离 D2）。</p>
 
@@ -315,7 +319,7 @@ OLS 斜率 {m42['test1']['slope']:.2f}，截距 {m42['test1']['intercept']:.3f}�
 样本外只持有不动。A 股融券券源不足，主口径是「多头腿 + 沪深300 对冲」，单边成本 10 bp。
 三档组合分别只用一阶、一阶+二阶、一阶+二阶+三阶角色。</p>
 <figure><img src="data:image/png;base64,{f_nav}" alt="nav">
-<figcaption><b>图 3</b>　(a) 样本外累计净值（已扣 10 bp 单边成本）。(b) 组合月度单边换手均值。
+<figcaption><b>图 3</b>　(a) 样本外累计净值（已扣 10 bp 单边成本；横轴为收益所属月末，故右端到 2026-01）。(b) 组合月度单边换手均值。
 二阶组合在毛口径（纯多空诊断：{m42['test2']['sr_ls_diagnostic']['le1']:.2f} → {m42['test2']['sr_ls_diagnostic']['le2']:.2f}）
 有明显提升，但扣费与对冲之后增量只剩 {m42['test2']['delta_sr_le2_minus_le1_10bp_csi300']:+.3f}，且不显著。</figcaption></figure>
 

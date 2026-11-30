@@ -1,0 +1,15 @@
+{
+  "rule_dict_sum": 259,
+  "rule_dict_total_declared": 259,
+  "panelA_counts": {
+    "1": 7,
+    "2": 21,
+    "3": 35
+  },
+  "panelA_total": 63,
+  "delta_identity": {
+    "d31": 0.07896530339259655,
+    "d21_plus_d32": 0.07896530339259655,
+    "abs_diff": 0.0
+  }
+}

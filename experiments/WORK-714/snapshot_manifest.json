@@ -1,0 +1,33 @@
+{
+  "experiment": "WORK-714",
+  "source": {
+    "db": "/srv/share/quantdb/db/quantdb.duckdb",
+    "db_size_bytes": 5925515264,
+    "db_max_trade_date": "2026-11-27",
+    "window": [
+      "2006-01-01",
+      "2026-11-27"
+    ]
+  },
+  "files": [
+    {
+      "path": "experiments/WORK-714/products/panel_monthly.parquet",
+      "sha256": "c94a3eac27be73e24acccdb908f059ba2c89b5ccd512ee3cab7d2af54495c0a2",
+      "bytes": 42359708,
+      "rows": 792881,
+      "codes": 5887,
+      "months": 251,
+      "date_range": [
+        "2006-01-25",
+        "2026-11-27"
+      ]
+    }
+  ],
+  "counts": {
+    "st_stock_months": 37854,
+    "suspended_stock_months": 28233,
+    "limit_hit_stock_months": 20892,
+    "roe_missing": 36642,
+    "assets_prev_missing": 84595
+  }
+}
