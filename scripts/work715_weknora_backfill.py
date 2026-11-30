@@ -1,0 +1,324 @@
+#!/usr/bin/env python3
+"""WORK-715: WeKnora 研报标签 + custom_metadata 回填与核验。
+
+用法（在仓库根目录）：
+  python3 scripts/work715_weknora_backfill.py plan
+  python3 scripts/work715_weknora_backfill.py tags
+  python3 scripts/work715_weknora_backfill.py meta [--interval 1.0]
+  python3 scripts/work715_weknora_backfill.py verify
+  python3 scripts/work715_weknora_backfill.py rollback --backup <dir>
+
+依赖：wk.py（X-API-Key 封装）放在脚本同目录或 PYTHONPATH。
+只写 tags / custom_metadata，不改正文、不删文档、不建库。
+"""
+import argparse
+import json
+import os
+import re
+import sys
+import time
+from collections import Counter, defaultdict
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import wk  # noqa: E402
+
+KBS = {
+    "综合": "a0ba93fb-4bba-44e1-ba3d-ddbf66a2f3b1",
+    "锂矿": "d36654ac-5563-4bb8-8fbc-5a10206a7ab9",
+    "新能源车": "cde4559f-6fe4-4b51-a4ad-2d92a8cae903",
+    "新能源电池": "20ba47d6-f22d-4295-967c-c289c9245c15",
+    "储能": "dbca8074-3982-4950-a7f5-a82624977f23",
+}
+TOPICS = ["储能", "新能源电池", "新能源车", "锂矿", "综合"]
+ORG_TYPES = ["境内券商", "境外投行", "咨询机构", "协会与研究机构", "其他"]
+LEVELS = ["L1_public", "L2_industry", "L3_broker", "L4_restricted"]
+COLOR = {"org": "#2563eb", "topic": "#16a34a", "level": "#dc2626", "year": "#6b7280"}
+
+ORG_TYPE_MAP = {
+    # 境外投行（境外注册/境外品牌，含香港子公司与在华合资券商）
+    "摩根大通": "境外投行", "高盛": "境外投行", "摩根士丹利": "境外投行",
+    "花旗": "境外投行", "德意志银行": "境外投行", "巴克莱银行": "境外投行",
+    "瑞银证券": "境外投行", "美银证券": "境外投行",
+    "群益证券(香港)有限公司": "境外投行", "交银国际证券有限公司": "境外投行",
+    # 咨询机构
+    "KPMG 毕马威": "咨询机构", "毕马威": "咨询机构", "贝恩": "咨询机构",
+    "BCG&ACMA": "咨询机构", "Roland Berger": "咨询机构", "北京智研科信咨询": "咨询机构",
+    # 协会与研究机构
+    "北大汇丰智库": "协会与研究机构", "IRENA&水电规划总院": "协会与研究机构",
+    # 其他
+    "环球富盛理财": "其他",
+}
+LEVEL_MAP = {
+    "L1_public": "L1_public",
+    "L2_public_report": "L2_industry",
+    "L3_broker": "L3_broker",
+    "L4_foreign_bank": "L4_restricted",
+}
+
+HDR_ORG = re.compile(r"^- 来源：(.+?) · (\d{4}-\d{2}-\d{2}) · (\S+)\s*$", re.M)
+HDR_LEVEL = re.compile(r"^- 引用级别：(\S+?)(?:（|$)", re.M)
+HDR_PAGES = re.compile(r"^- 页数：(\d+)", re.M)
+URL = re.compile(r"^- 回查：(\S+)", re.M)
+FX_ID = re.compile(r"view\?id=(\d+)")
+EM_ID = re.compile(r"/H3_(AP\d+)_")
+
+
+def load_items():
+    items = []
+    for name, kb in KBS.items():
+        page, total = 1, None
+        while True:
+            st, b = wk.call("GET", f"/knowledge-bases/{kb}/knowledge?page={page}&page_size=100")
+            if st != 200:
+                raise SystemExit(f"list {name} HTTP {st}: {b}")
+            total = b.get("total")
+            data = b.get("data") or []
+            for d in data:
+                d["_kb"] = name
+            items += data
+            if not data or page * 100 >= (total or 0):
+                break
+            page += 1
+            time.sleep(0.5)
+    return items
+
+
+def parse_header(content):
+    org = HDR_ORG.search(content or "")
+    lvl = HDR_LEVEL.search(content or "")
+    pages = HDR_PAGES.search(content or "")
+    url = URL.search(content or "")
+    src = org.group(3) if org else None
+    rid = None
+    if url:
+        if FX_ID.search(url.group(1)):
+            rid = FX_ID.search(url.group(1)).group(1)
+        elif EM_ID.search(url.group(1)):
+            rid = EM_ID.search(url.group(1)).group(1)
+        else:
+            tail = url.group(1).rstrip("/").rsplit("/", 1)[-1]
+            rid = tail or None
+    return {
+        "org_name": org.group(1) if org else None,
+        "publish_date": org.group(2) if org else None,
+        "source": src,
+        "citation_level": LEVEL_MAP.get(lvl.group(1)) if lvl else None,
+        "pages": int(pages.group(1)) if pages else None,
+        "source_url": url.group(1) if url else None,
+        "report_id": rid,
+    }
+
+
+def load_meta_index():
+    """report_meta: 标题精确匹配（归一化），返回 title_norm -> [row]."""
+    import duckdb
+    con = duckdb.connect("/srv/share/quantdb/db/quantdb.duckdb", read_only=True)
+    rows = con.execute(
+        "select info_code,title,org_name,org_short_name,publish_date from report_meta"
+    ).fetchall()
+    idx = defaultdict(list)
+    for r in rows:
+        idx[norm_title(r[1])].append({
+            "info_code": r[0], "org": r[2], "short": r[3], "date": str(r[4]),
+        })
+    return idx
+
+
+def norm_title(s):
+    import unicodedata
+    s = unicodedata.normalize("NFKC", s or "")
+    s = re.sub(r"\s+", "", s)
+    return re.sub(r"[：:，,。.、；;（）()\[\]【】“”\"'‘’·\-—_/|]+", "", s).lower()
+
+
+def norm_org(s):
+    return norm_title(s)
+
+
+def build_plan(items, meta_idx):
+    plan = []
+    for x in items:
+        content = (x.get("metadata") or {}).get("content") or ""
+        h = parse_header(content)
+        topic = x["_kb"]
+        org_type = ORG_TYPE_MAP.get(h["org_name"])
+        if org_type is None and h["org_name"] and "证券" in h["org_name"]:
+            org_type = "境内券商"
+        year = h["publish_date"][:4] if h["publish_date"] else None
+        # report_meta 精确匹配：标题 + 机构 + 发布日三者一致才写
+        key = None
+        for m in meta_idx.get(norm_title(x["title"]), []):
+            no = norm_org(h["org_name"] or "")
+            org_ok = no and (no in norm_org(m["org"]) or norm_org(m["org"]) in no
+                             or no in norm_org(m["short"] or ""))
+            if org_ok and m["date"] == h["publish_date"]:
+                key = m["info_code"]
+                break
+        tags = []
+        if org_type:
+            tags.append(org_type)
+        if topic:
+            tags.append(topic)
+        if h["citation_level"]:
+            tags.append(h["citation_level"])
+        if year:
+            tags.append(year)
+        md = {
+            "report_id": h["report_id"],
+            "source": h["source"],
+            "source_url": h["source_url"],
+            "org_name": h["org_name"],
+            "org_type": org_type,
+            "publish_date": h["publish_date"],
+            "pages": h["pages"],
+            "citation_level": h["citation_level"],
+            "topic": topic,
+            "report_meta_key": key,
+        }
+        plan.append({
+            "kb": x["_kb"], "id": x["id"], "title": x["title"],
+            "tags": tags, "metadata": md,
+            "parse_ok": bool(h["org_name"] and h["publish_date"] and h["citation_level"] and h["pages"]),
+        })
+    return plan
+
+
+def ensure_tags(kb_id, names):
+    st, b = wk.call("GET", f"/knowledge-bases/{kb_id}/tags?page=1&page_size=100")
+    existing = {t["name"]: t["id"] for t in ((b.get("data") or {}).get("data") or [])}
+    for name in names:
+        if name in existing:
+            continue
+        color = COLOR["year"] if name.isdigit() else (
+            COLOR["level"] if name.startswith("L") else
+            COLOR["topic"] if name in TOPICS else COLOR["org"])
+        st, bb = wk.call("POST", f"/knowledge-bases/{kb_id}/tags", {"name": name, "color": color})
+        if st not in (200, 201):
+            raise SystemExit(f"tag create {name} HTTP {st}: {bb}")
+        existing[name] = (bb.get("data") or {}).get("id")
+    return existing
+
+
+def cmd_plan(args):
+    items = load_items()
+    plan = build_plan(items, load_meta_index())
+    json.dump(plan, open(args.out, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    print("docs", len(plan), "parse_ok", sum(p["parse_ok"] for p in plan))
+    print("tags/doc", Counter(len(p["tags"]) for p in plan))
+    print("org_type", Counter(p["metadata"]["org_type"] for p in plan))
+    print("level", Counter(p["metadata"]["citation_level"] for p in plan))
+    print("year", Counter(p["tags"][-1] if p["tags"] else None for p in plan))
+    print("meta_key_hit", sum(1 for p in plan if p["metadata"]["report_meta_key"]))
+    for kb in KBS:
+        sub = [p for p in plan if p["kb"] == kb]
+        print(kb, "docs", len(sub), "meta_key", sum(1 for p in sub if p["metadata"]["report_meta_key"]))
+
+
+def cmd_tags(args):
+    plan = json.load(open(args.plan, encoding="utf-8"))
+    for kb, kb_id in KBS.items():
+        sub = [p for p in plan if p["kb"] == kb]
+        names = sorted({t for p in sub for t in p["tags"]})
+        tagmap = ensure_tags(kb_id, names)
+        missing = [t for p in sub for t in p["tags"] if t not in tagmap]
+        if missing:
+            raise SystemExit(f"missing tag ids in {kb}: {set(missing)}")
+        done = 0
+        for i in range(0, len(sub), 20):
+            batch = sub[i:i + 20]
+            updates = {p["id"]: [tagmap[t] for t in p["tags"]] for p in batch}
+            st, b = wk.call("PUT", "/knowledge/tags", {"kb_id": kb_id, "updates": updates}, retries=3)
+            if st != 200:
+                raise SystemExit(f"tag batch {kb} #{i} HTTP {st}: {b}")
+            done += len(batch)
+            time.sleep(0.6)
+        print(f"{kb}: tagged {done}/{len(sub)} tags={len(names)}")
+
+
+def cmd_meta(args):
+    plan = json.load(open(args.plan, encoding="utf-8"))
+    ok = fail = 0
+    errors = []
+    t0 = time.time()
+    for i, p in enumerate(plan):
+        st, b = wk.call("PUT", f"/knowledge/{p['id']}", {"custom_metadata": p["metadata"]},
+                        timeout=60, retries=2)
+        if st == 200:
+            ok += 1
+        else:
+            fail += 1
+            if len(errors) < 10:
+                errors.append((p["id"], st, json.dumps(b, ensure_ascii=False)[:160]))
+        if (i + 1) % 50 == 0:
+            print(f"  {i+1}/{len(plan)} ok={ok} fail={fail} {time.time()-t0:.0f}s", flush=True)
+        time.sleep(args.interval)
+    print(f"meta ok={ok} fail={fail} {time.time()-t0:.0f}s")
+    for e in errors:
+        print("ERR", e)
+
+
+def cmd_verify(args):
+    items = load_items()
+    plan = {p["id"]: p for p in json.load(open(args.plan, encoding="utf-8"))}
+    rows = []
+    for x in items:
+        p = plan.get(x["id"], {})
+        tags = [t["name"] for t in (x.get("tags") or [])]
+        md = x.get("custom_metadata") or {}
+        rows.append({
+            "kb": x["_kb"], "id": x["id"], "title": x["title"],
+            "tags": tags, "n_tags": len(tags),
+            "md_keys": sum(1 for k in ("report_id", "source", "source_url", "org_name", "org_type",
+                                       "publish_date", "pages", "citation_level", "topic",
+                                       "report_meta_key") if k in md),
+            "md": md, "summary_status": x.get("summary_status"),
+            "expected_tags": p.get("tags"),
+        })
+    json.dump(rows, open(args.out, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    print("readback docs", len(rows), "tags_nonnull", sum(1 for r in rows if r["n_tags"]))
+    print("tags/doc", Counter(r["n_tags"] for r in rows))
+    print("md_keys", Counter(r["md_keys"] for r in rows))
+    print("summary", Counter(r["summary_status"] for r in rows))
+    for kb in KBS:
+        sub = [r for r in rows if r["kb"] == kb]
+        print(kb, "docs", len(sub), "tags", sum(1 for r in sub if r["n_tags"]),
+              "md10", sum(1 for r in sub if r["md_keys"] == 10),
+              "completed", sum(1 for r in sub if r["summary_status"] == "completed"),
+              "failed", sum(1 for r in sub if r["summary_status"] == "failed"))
+
+
+def cmd_rollback(args):
+    manifest = json.load(open(os.path.join(args.backup, "manifest.json"), encoding="utf-8"))
+    for entry in manifest["items"]:
+        kb_id = KBS[entry["kb"]]
+        recs = [json.loads(l) for l in open(os.path.join(args.backup, os.path.basename(entry["file"])), encoding="utf-8")]
+        # 清空标签：PUT /knowledge/tags 传空数组
+        for i in range(0, len(recs), 20):
+            updates = {r["id"]: [] for r in recs[i:i + 20]}
+            st, b = wk.call("PUT", "/knowledge/tags", {"kb_id": kb_id, "updates": updates})
+            print("clear tags", entry["kb"], st)
+            time.sleep(0.5)
+        for r in recs:
+            st, b = wk.call("PUT", f"/knowledge/{r['id']}", {"custom_metadata": r["custom_metadata"] or {}})
+            if st != 200:
+                print("rollback meta fail", r["id"], st)
+            time.sleep(0.6)
+        print("rolled back", entry["kb"], len(recs))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("plan"); p.add_argument("--out", default="work715_plan.json"); p.set_defaults(fn=cmd_plan)
+    p = sub.add_parser("tags"); p.add_argument("--plan", default="work715_plan.json"); p.set_defaults(fn=cmd_tags)
+    p = sub.add_parser("meta"); p.add_argument("--plan", default="work715_plan.json")
+    p.add_argument("--interval", type=float, default=1.0); p.set_defaults(fn=cmd_meta)
+    p = sub.add_parser("verify"); p.add_argument("--plan", default="work715_plan.json")
+    p.add_argument("--out", default="work715_readback.json"); p.set_defaults(fn=cmd_verify)
+    p = sub.add_parser("rollback"); p.add_argument("--backup", required=True); p.set_defaults(fn=cmd_rollback)
+    args = ap.parse_args()
+    args.fn(args)
+
+
+if __name__ == "__main__":
+    main()
