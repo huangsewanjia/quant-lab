@@ -111,7 +111,8 @@ for seed in (42, 20261126):
         pm = pm / pm.sum()
         rhoS = np.array([np.prod([rv[j] for j in ss]) if ss else 1.0 for ss in subsets])
         worst = 0.0
-        for _, row in rr.iterrows():
+        ref = rr["to_pred"] if tag == "base" else pd.read_csv(d / "turnover_per_rule_eqw.csv")["to_pred"].to_numpy()
+        for ii, (_, row) in enumerate(rr.iterrows()):
             names = row["subset"].split("+")
             idx = tuple(SIGNALS.index(n) for n in names)
             k = len(idx)
@@ -124,8 +125,7 @@ for seed in (42, 20261126):
                 f = (cnt >= ((k + 1) // 2 if k % 2 else k // 2))
             coef = (f * pm) @ Phi.T
             pred = 2.0 * float(np.sum((1 - rhoS) * coef ** 2))
-            if tag == "base":
-                worst = max(worst, rel(pred, float(row["to_pred"])))
+            worst = max(worst, rel(pred, float(ref[ii])))
         results.append({"id": f"{seed}:A8_turnover_rebuild_{tag}", "value": worst,
                         "pass": bool(worst < 1e-6)})
         if worst >= 1e-6:
@@ -144,9 +144,12 @@ for seed in (42, 20261126):
     # ---- A3 ----
     cp = pd.read_csv(d / "character_persistence.csv")
     for o, g in cp.groupby("order"):
-        rho = np.corrcoef(g.realized, g.predicted)[0, 1]
-        check(f"{seed}:A3_corr_order{int(o)}", float(rho),
+        rho_b = np.corrcoef(g.realized_base, g.predicted)[0, 1]
+        rho_e = np.corrcoef(g.realized_eqw, g.predicted_eqw)[0, 1]
+        check(f"{seed}:A3_corr_order{int(o)}", float(rho_b),
               metrics["character_persistence"]["corr_by_order"][str(int(o))], 0.001)
+        check(f"{seed}:A3eq_corr_order{int(o)}", float(rho_e),
+              metrics["character_persistence"]["corr_by_order_eqw"][str(int(o))], 0.001)
 
     # ---- A6：日频复利 → 月频口径一致性 ----
     dchk = pd.read_csv(d / "daily_vs_monthly.csv")

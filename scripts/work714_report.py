@@ -90,7 +90,7 @@ f_turnover = b64(fig, "fig1_turnover_pred_vs_real")
 fig, ax = fig_style()
 for o in (1, 2, 3):
     sub = cp[cp.order == o]
-    ax.scatter(sub.predicted, sub.realized, s=14, alpha=0.8, color=C[o], linewidths=0,
+    ax.scatter(sub.predicted, sub.realized_base, s=14, alpha=0.8, color=C[o], linewidths=0,
                label=f"order {o}  (r={m42['character_persistence']['corr_by_order'][str(o)]:.3f})")
 ax.plot([0.6, 1.0], [0.6, 1.0], color=C["grey"], lw=0.7, ls="--")
 ax.set_xlim(0.6, 1.02)
@@ -203,11 +203,11 @@ cmp_rows = [
     ["角色持续度相关（1/2/3 阶）", "≥0.999 / 0.998（Table 5）",
      f"{m42['character_persistence']['corr_by_order']['1']:.3f} / {m42['character_persistence']['corr_by_order']['2']:.3f} / {m42['character_persistence']['corr_by_order']['3']:.3f}",
      "—", "1 阶略低于原文"],
-    ["角色持续度平均绝对差", "≤0.01", f"{m42['character_persistence']['mad_by_order']['1']:.3f}（1 阶）", "—", "偏大：账目信号同步翻转"],
+    ["角色持续度平均绝对差", "≤0.01", f"{m42['character_persistence']['mad_by_order']['1']:.3f}（1 阶，基础权重成对）", "—", "偏大：账目信号同步翻转"],
     ["OOS Sharpe 一阶 → 二阶（毛）", "0.18 → 0.48（Table 6B）",
      f"{m42['test2']['sr_ls_diagnostic']['le1']:.2f} → {m42['test2']['sr_ls_diagnostic']['le2']:.2f}（纯多空诊断）", "—", "水平不可比（池/市场不同）"],
     ["OOS Sharpe 一阶 → 二阶（净 10bp）", "0.11 → 0.32（Table 6B）",
-     f"{m42['test2']['sr_net']['le1|10|000300.SH']:.2f} → {m42['test2']['sr_net']['le2|10|000300.SH']:.2f}", f"{m42['test2']['delta_sr_le2_minus_le1_10bp_csi300']:+.3f}", "Δ 为正但不显著（t=1.28）"],
+     f"{m42['test2']['sr_net']['le1|10|000300.SH']:.2f} → {m42['test2']['sr_net']['le2|10|000300.SH']:.2f}", f"{m42['test2']['delta_sr_le2_minus_le1_10bp_csi300']:+.3f}", "Δ 为正但不显著（t={m42['test2']['nw_t_diff']:.2f}）"],
     ["溢价 > 成本比例（1/2/3 阶，10bp）", "58.3% / 24.2% / 5.9%（Table 6A）",
      f"{fmt_pct(m42['panelA_share_premium_gt_cost']['order1'])} / {fmt_pct(m42['panelA_share_premium_gt_cost']['order2'])} / {fmt_pct(m42['panelA_share_premium_gt_cost']['order3'])}",
      "—", "A 股在 10bp 下二阶占比远高于原文"],
@@ -335,7 +335,7 @@ ST {int(uni.n_st.sum()):,} 个股票月剔除</td></tr>
 
 <figure><img src="data:image/png;base64,{f_persist}" alt="persistence">
 <figcaption><b>图 2</b>　角色持续度：横轴为各字面量持续度之积（训练段冻结），纵轴为样本外实现值。
-三阶相关 {m42['character_persistence']['corr_by_order']['3']:.3f}，平均绝对差 0.037 —— 比原文（≤0.01）大，
+三阶相关 {m42['character_persistence']['corr_by_order']['3']:.3f}，平均绝对差 {m42['character_persistence']['mad_by_order']['3']:.3f} —— 比原文（≤0.01）大，
 原因是账目类信号（ROE / AG）同月翻转，而模型假设字面量独立。</figcaption></figure>
 
 <h2>4. 增量：二阶交互层扣费后有没有用</h2>
@@ -425,9 +425,12 @@ A 股在 10 bp 下二阶占比远高于原文；把成本提到 20 bp 后量级�
 # 2) 建模（两个种子各一次）
 /home/moyongkai/.venvs/quantdb/bin/python scripts/work714_run.py --seed 42
 /home/moyongkai/.venvs/quantdb/bin/python scripts/work714_run.py --seed 20261126
-# 3) 独立复算（不 import 建模函数）
+# 3) 日频盯市（月内权重不变，供 A6 勾稽与下游使用）
+/home/moyongkai/.venvs/quantdb/bin/python scripts/work714_daily.py 42
+/home/moyongkai/.venvs/quantdb/bin/python scripts/work714_daily.py 20261126
+# 4) 独立复算（不 import 建模函数）
 /home/moyongkai/.venvs/quantdb/bin/python audit/recompute_work714.py
-# 4) 重生成报告与图
+# 5) 重生成报告与图
 /home/moyongkai/.venvs/quantdb/bin/python scripts/work714_report.py</pre>
 <p><b>独立复算结论</b>：{audit['verdict']}（{audit['n_checks']} 项检查，flags: {audit['flags'] or '无'}）。
 其中 A4 用独立实现从面板重建名次与布尔规则，抽样重算 120 个（规则 × 月份）点的实现换手，
@@ -437,9 +440,9 @@ jitter 造成，1 只股票差异 / 126 只）。</p>
 Σ<sub>S≠∅</sub>f̂² 与 β(1−β) 的最大相对偏差
 {[r for r in audit['checks'] if 'A7' in r['id']][0]['value']:.1e}（应为 0）；
 A6 把日频盯市复利回月频，与月频收益的最大绝对差
-{[r for r in audit['checks'] if 'A6' in r['id']][0]['value']*100:.2f}%（月均 0.18%），
-差异来自「t+1 无行情记 0 收益」（月频，预注册 D6）与「按最后可得价 carry」（日频）两种停牌处理，
-日频序列仅作交付物，不进判词。</p>
+{[r for r in audit['checks'] if 'A6' in r['id']][0]['value']*100:.2f}%（月均 0.18%）。
+差异来源不是停牌（样本外无行情只占 0.19%），而是**再平衡效应**：月频是月内权重不变的算术加权收益，
+日频是按日再平衡回同一权重的复利，两者相差二阶交叉项（与月度波动相关）。日频序列仅作交付物，不进判词。</p>
 <p><b>产物清单</b>：<code>products/seed*/rules.csv</code>（259 条规则字典 + 5 阶能量 +
 交互占比）、<code>spectrum.csv</code>（2,702 个非零结构系数）、<code>turnover_per_rule.csv</code>（预测 vs 实现）、
 <code>character_persistence.csv</code>、<code>table6_panelA.csv</code>、<code>scenario_table.csv</code>、
