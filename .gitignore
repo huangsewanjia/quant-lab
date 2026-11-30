@@ -67,3 +67,17 @@ experiments/WORK-449/void_run_*/
 
 # ---- 上游模型 checkpoint（体积大，可由训练脚本重建） ----
 vendor/PRISM-VQ/checkpoints/
+
+# ---- WORK-714 例外：报告成品、快照清单、人读指标表与图件入库 ----
+!experiments/WORK-714/report.html
+!experiments/WORK-714/preview_first_screen.png
+!experiments/WORK-714/report_print.pdf
+!experiments/WORK-714/snapshot_manifest.json
+!experiments/WORK-714/audit_findings.json
+!experiments/WORK-714/checks.json
+!experiments/WORK-714/products/seed42/*.csv
+!experiments/WORK-714/products/seed42/metrics.json
+!experiments/WORK-714/products/seed20261126/*.csv
+!experiments/WORK-714/products/seed20261126/metrics.json
+!/experiments/WORK-714/figures/
+!/experiments/WORK-714/figures/*.png
