@@ -207,7 +207,7 @@ cmp_rows = [
     ["OOS Sharpe 一阶 → 二阶（毛）", "0.18 → 0.48（Table 6B）",
      f"{m42['test2']['sr_ls_diagnostic']['le1']:.2f} → {m42['test2']['sr_ls_diagnostic']['le2']:.2f}（纯多空诊断）", "—", "水平不可比（池/市场不同）"],
     ["OOS Sharpe 一阶 → 二阶（净 10bp）", "0.11 → 0.32（Table 6B）",
-     f"{m42['test2']['sr_net']['le1|10|000300.SH']:.2f} → {m42['test2']['sr_net']['le2|10|000300.SH']:.2f}", f"{m42['test2']['delta_sr_le2_minus_le1_10bp_csi300']:+.3f}", "Δ 为正但不显著（t={m42['test2']['nw_t_diff']:.2f}）"],
+     f"{m42['test2']['sr_net']['le1|10|000300.SH']:.2f} → {m42['test2']['sr_net']['le2|10|000300.SH']:.2f}", f"{m42['test2']['delta_sr_le2_minus_le1_10bp_csi300']:+.3f}", f"Δ 为正但不显著（t={m42['test2']['nw_t_diff']:.2f}）"],
     ["溢价 > 成本比例（1/2/3 阶，10bp）", "58.3% / 24.2% / 5.9%（Table 6A）",
      f"{fmt_pct(m42['panelA_share_premium_gt_cost']['order1'])} / {fmt_pct(m42['panelA_share_premium_gt_cost']['order2'])} / {fmt_pct(m42['panelA_share_premium_gt_cost']['order3'])}",
      "—", "A 股在 10bp 下二阶占比远高于原文"],

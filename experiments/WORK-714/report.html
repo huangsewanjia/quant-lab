@@ -42,7 +42,7 @@ pre { padding:10px 12px; overflow-x:auto; line-height:1.55; }
 <h1>布尔规则、交互分解与交易成本：<br>A 股日频数据上的机制复现与增量检验</h1>
 <div class="sub">WORK-714 · 复现对象：Wang, Rachev &amp; Fabozzi, <i>The Logic of Factor Portfolios: Boolean Rules,
 Interactions, and Trading Costs</i>, arXiv:2611.09834v1（2026-11-06）· 数据快照 2026-11-27 ·
-代码提交 <code>80501578fe99</code>（2026-11-30T11:47:09+08:00）· 预注册提交 <code>aeb5bbb</code></div>
+代码提交 <code>c7b346543e46</code>（2026-11-30T11:50:06+08:00）· 预注册提交 <code>aeb5bbb</code></div>
 
 <div class="verdict">
 <span class="tag">判词</span><b>未复现</b>（按预注册 v1.0 字面口径：主检验量 1 的 r = 0.938 &lt; 0.95）。<br>
@@ -165,7 +165,7 @@ A 股在 10 bp 下二阶占比远高于原文；把成本提到 20 bp 后量级�
 两者的成本水平不可直接对齐，比较只取排序与量级。</p>
 
 <h2>6. 与原文逐项对照</h2>
-<table><thead><tr><th>检验量</th><th>原文</th><th>本单（A 股）</th><th>差</th><th>判读</th></tr></thead><tbody><tr><td>换手可预测：r（字面口径 / 等权口径）</td><td>≥ 0.999（§6.1）</td><td>0.938 / 0.981</td><td>—</td><td>字面口径低于 0.95；等权口径差 0.018</td></tr><tr><td>换手可预测：斜率（同上）</td><td>1.02（286 条规则）</td><td>0.946 / 1.049</td><td>—</td><td>两条都在 [0.85,1.15] 内</td></tr><tr><td>换手可预测：规则数</td><td>286</td><td>259</td><td>—</td><td>≥30 条件成立</td></tr><tr><td>角色持续度相关（1/2/3 阶）</td><td>≥0.999 / 0.998（Table 5）</td><td>0.999 / 0.998 / 0.997</td><td>—</td><td>1 阶略低于原文</td></tr><tr><td>角色持续度平均绝对差</td><td>≤0.01</td><td>0.022（1 阶，基础权重成对）</td><td>—</td><td>偏大：账目信号同步翻转</td></tr><tr><td>OOS Sharpe 一阶 → 二阶（毛）</td><td>0.18 → 0.48（Table 6B）</td><td>1.06 → 1.94（纯多空诊断）</td><td>—</td><td>水平不可比（池/市场不同）</td></tr><tr><td>OOS Sharpe 一阶 → 二阶（净 10bp）</td><td>0.11 → 0.32（Table 6B）</td><td>0.83 → 0.97</td><td>+0.142</td><td>Δ 为正但不显著（t={m42['test2']['nw_t_diff']:.2f}）</td></tr><tr><td>溢价 > 成本比例（1/2/3 阶，10bp）</td><td>58.3% / 24.2% / 5.9%（Table 6A）</td><td>85.7% / 61.9% / 28.6%</td><td>—</td><td>A 股在 10bp 下二阶占比远高于原文</td></tr><tr><td>角色月均双边换手（1/2/3 阶）</td><td>0.264 / 0.432 / 0.551（Table 6A）</td><td>0.40 / 0.62 / 0.78</td><td>—</td><td>同向更高（A 股月度名次 churn 更大）</td></tr><tr><td>同上，20bp</td><td>—</td><td>42.9% / 28.6% / 8.6%</td><td>—</td><td>与原文量级最接近的一档</td></tr></tbody></table>
+<table><thead><tr><th>检验量</th><th>原文</th><th>本单（A 股）</th><th>差</th><th>判读</th></tr></thead><tbody><tr><td>换手可预测：r（字面口径 / 等权口径）</td><td>≥ 0.999（§6.1）</td><td>0.938 / 0.981</td><td>—</td><td>字面口径低于 0.95；等权口径差 0.018</td></tr><tr><td>换手可预测：斜率（同上）</td><td>1.02（286 条规则）</td><td>0.946 / 1.049</td><td>—</td><td>两条都在 [0.85,1.15] 内</td></tr><tr><td>换手可预测：规则数</td><td>286</td><td>259</td><td>—</td><td>≥30 条件成立</td></tr><tr><td>角色持续度相关（1/2/3 阶）</td><td>≥0.999 / 0.998（Table 5）</td><td>0.999 / 0.998 / 0.997</td><td>—</td><td>1 阶略低于原文</td></tr><tr><td>角色持续度平均绝对差</td><td>≤0.01</td><td>0.022（1 阶，基础权重成对）</td><td>—</td><td>偏大：账目信号同步翻转</td></tr><tr><td>OOS Sharpe 一阶 → 二阶（毛）</td><td>0.18 → 0.48（Table 6B）</td><td>1.06 → 1.94（纯多空诊断）</td><td>—</td><td>水平不可比（池/市场不同）</td></tr><tr><td>OOS Sharpe 一阶 → 二阶（净 10bp）</td><td>0.11 → 0.32（Table 6B）</td><td>0.83 → 0.97</td><td>+0.142</td><td>Δ 为正但不显著（t=1.05）</td></tr><tr><td>溢价 > 成本比例（1/2/3 阶，10bp）</td><td>58.3% / 24.2% / 5.9%（Table 6A）</td><td>85.7% / 61.9% / 28.6%</td><td>—</td><td>A 股在 10bp 下二阶占比远高于原文</td></tr><tr><td>角色月均双边换手（1/2/3 阶）</td><td>0.264 / 0.432 / 0.551（Table 6A）</td><td>0.40 / 0.62 / 0.78</td><td>—</td><td>同向更高（A 股月度名次 churn 更大）</td></tr><tr><td>同上，20bp</td><td>—</td><td>42.9% / 28.6% / 8.6%</td><td>—</td><td>与原文量级最接近的一档</td></tr></tbody></table>
 
 <h2>7. 偏离、坑与失败项</h2>
 <table><thead><tr><th>#</th><th>偏离 / 坑</th><th>原因与影响</th></tr></thead><tbody>
@@ -255,6 +255,6 @@ A6 把日频盯市复利回月频，与月频收益的最大绝对差
 <div class="disclaim">
 三行免责（逐行）：<br>本报告为内部研究模拟。<br>撰写方非持牌机构。<br>不构成投资建议与收益承诺。<br>
 数据快照 sha256 <code>6376ac1a8688666ec89707bf6428e511…</code> · 预注册 <code>aeb5bbb</code> ·
-代码提交 <code>80501578fe99</code> · 独立复算 PASS。
+代码提交 <code>c7b346543e46</code> · 独立复算 PASS。
 </div>
 </body></html>
