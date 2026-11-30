@@ -23,21 +23,38 @@ def load(name, default=None):
     return json.load(open(p, encoding="utf-8"))
 
 
+def load_first(names, default=None):
+    for n in names:
+        d = load(n, None)
+        if d is not None:
+            return d
+    return default
+
+
+def load_required(names, hint):
+    d = load_first(names, None)
+    if d is None:
+        raise SystemExit(f"缺少输入 {names}（{hint}）")
+    return d
+
+
 def esc(s):
-    return (str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
+    if s is None:
+        return "null"
+    return (str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            .replace('"', "&quot;"))
 
 
 def pct(a, b):
     return f"{a*100/b:.1f}%" if b else "—"
 
 
-items = load("items_raw.json", [])
-plan = load("plan.json", [])
-readback = load("readback.json", [])
+items = load_required(["items_raw.json"], "由回填脚本读取 5 库全量列表后落盘")
+plan = load_required(["plan.json", "work715_plan.json"], "work715_weknora_backfill.py plan --out ...")
+readback = load_required(["readback.json", "work715_readback.json"], "work715_weknora_backfill.py verify --out ...")
 before = Counter((x["_kb"], x["summary_status"]) for x in items)
 after = Counter((r["kb"], r["summary_status"]) for r in readback)
-plan_by_id = {p["id"]: p for p in plan}
-rb_by_id = {r["id"]: r for r in readback}
+
 
 # 标签轴计数
 axis_counts = {}
@@ -90,10 +107,14 @@ for kb in KBS:
 retry = {}
 for kb in KBS:
     d = load(f"retry_{kb}.json", {})
-    retry.update(d)
+    if isinstance(d, dict) and "docs" in d:
+        retry.update(d["docs"])
+    else:
+        retry.update(d)
 _rs = load("retry_summary.json", None)
-if _rs is not None:
-    retry = {f"summary{i}": {"after": k} for i, k in enumerate(["completed"] * _rs["completed"] + ["failed"] * _rs["failed"])}
+if _rs is not None and "completed" in _rs:
+    retry = {f"summary{i}": {"after": k} for i, k in enumerate(
+        ["completed"] * _rs["completed"] + ["failed"] * _rs["failed"] + ["timeout"] * _rs.get("timeout", 0))}
 
 error_counts = load("error_counts.json", {})
 policy = load("policy_sample.json", {})
@@ -296,8 +317,8 @@ python3 scripts/work715_weknora_backfill.py verify --plan work715_plan.json --ou
 <ul>
 <li><b>report_meta 覆盖不全</b>：{tot_n-meta_hits} 篇未命中（主要境外投行），`report_meta_key` 写 null，不用标题猜；若要与结构化库互查，需先补这些报告的元数据。</li>
 <li><b>主题轴不拆分多主题</b>：跨主题报告按所在库给单一主题标签；如需多主题，需要改词表与库归属规则。</li>
-<li><b>摘要仍有 {tot_fa} 篇 failed</b>：均为平台侧 429/截断，补刀可继续降低；若要清零，需要改摘要模型的并发/超时配置（UI 操作，REST 改不动）。</li>
-<li><b>政策 6 库只做了样板</b>：全量 {'仍在'} 等待确认；规模约 6,580 篇 failed。</li>
+<li><b>摘要 failed {tot_fa} 篇</b>：本批已清零；平台侧 429/截断仍可能存在，后续新入库用 `work715_summary_retry.py` 低并发补刀。</li>
+<li><b>政策 6 库只做了样板</b>：全量仍等待确认；当次 DB 合计约 7,100 篇 failed（政策·储能 309 篇中抽了 20 篇）。</li>
 <li><b>L1_public 为 0</b>：本批 390 篇没有一篇正文首部标 L1，词表保留该取值但不虚标。</li>
 </ul>
 

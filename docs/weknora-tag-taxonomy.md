@@ -1,7 +1,7 @@
 # WeKnora 研报标签词表（四轴）
 
 适用范围：`研报正文·综合 / 锂矿 / 新能源车 / 新能源电池 / 储能` 五个知识库。
-一篇文章打 4 个标签（每轴 1 个），满足「每篇 2–5 个、不许堆」的约束。
+一篇文章最多打 4 个标签（每轴 1 个），满足「每篇 2–5 个、不许堆」的约束；正文首部日期缺失时年份轴写 null，只剩 3 个。
 
 ## 1. 轴与取值
 
@@ -57,4 +57,4 @@
 
 - `org_type`、`citation_level`、`topic` 三个字段与标签同源、同值，便于结构化筛选。
 - `report_meta_key` 仅在标题精确匹配且机构、发布日一致时写入 `report_meta.info_code`，否则为 `null`。
-- `report_id` 取来源原生 id：fxbaogao 数字 id、eastmoney `AP...` 代码、t3 白皮书 URL 末段 slug。
+- `report_id` 取来源原生 id：fxbaogao 数字 id、eastmoney `AP...` 代码、t3 白皮书 URL 末段文件名（含 `.html`）。

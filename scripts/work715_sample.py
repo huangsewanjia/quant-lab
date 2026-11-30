@@ -28,9 +28,10 @@ for kb in KBS:
 print("| # | 库 | 标题（截断） | 库内 tags | 库内 custom_metadata | 正文首部/原文核对 |")
 print("|---|---|---|---|---|---|")
 for i, r in enumerate(picked, 1):
-    p = plan[r["id"]]
     md = r["md"]
     evidence = f"来源={md.get('org_name')} · {md.get('publish_date')} · {md.get('source')}；页数={md.get('pages')}；引用级别={md.get('citation_level')}；回查={md.get('source_url')}"
-    print(f"| {i} | {r['kb']} | {r['title'][:34]} | {'; '.join(r['tags'])} | "
+    title = str(r["title"][:34]).replace("|", "\\|")
+    evidence = evidence.replace("|", "\\|")
+    print(f"| {i} | {r['kb']} | {title} | {'; '.join(r['tags'])} | "
           f"org_type={md.get('org_type')}; topic={md.get('topic')}; report_id={md.get('report_id')}; report_meta_key={md.get('report_meta_key')} | {evidence} |")
 print("\n抽取篇数", len(picked), "跨库", len({r['kb'] for r in picked}), "跨机构", len({r['md'].get('org_name') for r in picked}))

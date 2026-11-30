@@ -12,6 +12,7 @@
 只写 tags / custom_metadata，不改正文、不删文档、不建库。
 """
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -196,6 +197,7 @@ def ensure_tags(kb_id, names):
         if st not in (200, 201):
             raise SystemExit(f"tag create {name} HTTP {st}: {bb}")
         existing[name] = (bb.get("data") or {}).get("id")
+        time.sleep(0.5)
     return existing
 
 
@@ -207,7 +209,7 @@ def cmd_plan(args):
     print("tags/doc", Counter(len(p["tags"]) for p in plan))
     print("org_type", Counter(p["metadata"]["org_type"] for p in plan))
     print("level", Counter(p["metadata"]["citation_level"] for p in plan))
-    print("year", Counter(p["tags"][-1] if p["tags"] else None for p in plan))
+    print("year", Counter((p["metadata"]["publish_date"] or "")[:4] or None for p in plan))
     print("meta_key_hit", sum(1 for p in plan if p["metadata"]["report_meta_key"]))
     for kb in KBS:
         sub = [p for p in plan if p["kb"] == kb]
@@ -233,6 +235,7 @@ def cmd_tags(args):
             done += len(batch)
             time.sleep(0.6)
         print(f"{kb}: tagged {done}/{len(sub)} tags={len(names)}")
+        time.sleep(0.5)
 
 
 def cmd_meta(args):
@@ -242,7 +245,7 @@ def cmd_meta(args):
     t0 = time.time()
     for i, p in enumerate(plan):
         st, b = wk.call("PUT", f"/knowledge/{p['id']}", {"custom_metadata": p["metadata"]},
-                        timeout=60, retries=2)
+                        timeout=60, retries=3)
         if st == 200:
             ok += 1
         else:
@@ -261,10 +264,18 @@ def cmd_verify(args):
     items = load_items()
     plan = {p["id"]: p for p in json.load(open(args.plan, encoding="utf-8"))}
     rows = []
+    tag_bad, md_bad = [], []
     for x in items:
         p = plan.get(x["id"], {})
         tags = [t["name"] for t in (x.get("tags") or [])]
         md = x.get("custom_metadata") or {}
+        expected_tags = p.get("tags") or []
+        expected_md = p.get("metadata") or {}
+        if sorted(tags) != sorted(expected_tags):
+            tag_bad.append((x["id"], sorted(tags), sorted(expected_tags)))
+        diffs = {k: (md.get(k), expected_md.get(k)) for k in expected_md if md.get(k) != expected_md.get(k)}
+        if diffs:
+            md_bad.append((x["id"], diffs))
         rows.append({
             "kb": x["_kb"], "id": x["id"], "title": x["title"],
             "tags": tags, "n_tags": len(tags),
@@ -272,37 +283,60 @@ def cmd_verify(args):
                                        "publish_date", "pages", "citation_level", "topic",
                                        "report_meta_key") if k in md),
             "md": md, "summary_status": x.get("summary_status"),
-            "expected_tags": p.get("tags"),
+            "expected_tags": expected_tags,
         })
     json.dump(rows, open(args.out, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     print("readback docs", len(rows), "tags_nonnull", sum(1 for r in rows if r["n_tags"]))
     print("tags/doc", Counter(r["n_tags"] for r in rows))
     print("md_keys", Counter(r["md_keys"] for r in rows))
     print("summary", Counter(r["summary_status"] for r in rows))
+    print("tag_mismatch", len(tag_bad), "md_mismatch", len(md_bad))
+    for b in tag_bad[:5]:
+        print("TAG_BAD", b)
+    for b in md_bad[:5]:
+        print("MD_BAD", b)
     for kb in KBS:
         sub = [r for r in rows if r["kb"] == kb]
         print(kb, "docs", len(sub), "tags", sum(1 for r in sub if r["n_tags"]),
               "md10", sum(1 for r in sub if r["md_keys"] == 10),
               "completed", sum(1 for r in sub if r["summary_status"] == "completed"),
               "failed", sum(1 for r in sub if r["summary_status"] == "failed"))
+    if tag_bad or md_bad:
+        raise SystemExit(1)
 
 
 def cmd_rollback(args):
     manifest = json.load(open(os.path.join(args.backup, "manifest.json"), encoding="utf-8"))
     for entry in manifest["items"]:
         kb_id = KBS[entry["kb"]]
-        recs = [json.loads(l) for l in open(os.path.join(args.backup, os.path.basename(entry["file"])), encoding="utf-8")]
-        # 清空标签：PUT /knowledge/tags 传空数组
+        path = os.path.join(args.backup, os.path.basename(entry["file"]))
+        raw = open(path, "rb").read()
+        if hashlib.sha256(raw).hexdigest() != entry["sha256"]:
+            raise SystemExit(f"backup sha256 mismatch: {path}")
+        recs = [json.loads(l) for l in raw.decode("utf-8").splitlines() if l.strip()]
+        if len(recs) != entry["rows"]:
+            raise SystemExit(f"backup rows mismatch: {path} {len(recs)} != {entry['rows']}")
+        # 清空标签：PUT /knowledge/tags 传空数组（替换语义）
         for i in range(0, len(recs), 20):
             updates = {r["id"]: [] for r in recs[i:i + 20]}
-            st, b = wk.call("PUT", "/knowledge/tags", {"kb_id": kb_id, "updates": updates})
-            print("clear tags", entry["kb"], st)
+            st, b = wk.call("PUT", "/knowledge/tags", {"kb_id": kb_id, "updates": updates}, retries=3)
+            if st != 200:
+                raise SystemExit(f"clear tags failed {entry['kb']} #{i}: HTTP {st} {b}")
             time.sleep(0.5)
         for r in recs:
-            st, b = wk.call("PUT", f"/knowledge/{r['id']}", {"custom_metadata": r["custom_metadata"] or {}})
+            st, b = wk.call("PUT", f"/knowledge/{r['id']}",
+                            {"custom_metadata": r["custom_metadata"] or {}}, retries=3)
             if st != 200:
-                print("rollback meta fail", r["id"], st)
+                raise SystemExit(f"rollback meta failed {r['id']}: HTTP {st} {b}")
             time.sleep(0.6)
+        # 回读断言：tags 为空、custom_metadata 与备份一致
+        for r in recs:
+            st, b = wk.call("GET", f"/knowledge/{r['id']}")
+            d = (b.get("data") or {}) if st == 200 else {}
+            tags = [t["name"] for t in (d.get("tags") or [])]
+            md = d.get("custom_metadata") or {}
+            if tags or md != (r["custom_metadata"] or {}):
+                raise SystemExit(f"rollback verify failed {r['id']}: tags={tags} md={md}")
         print("rolled back", entry["kb"], len(recs))
 
 

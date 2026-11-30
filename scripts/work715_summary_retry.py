@@ -60,17 +60,23 @@ def main():
             break
         print(f"round {rnd}: {len(ids)} docs", flush=True)
         for kid in ids:
-            st, b = wk.call("POST", f"/knowledge/{kid}/regenerate-summary", {}, timeout=60, retries=2)
+            st, b = wk.call("POST", f"/knowledge/{kid}/regenerate-summary", {}, timeout=60, retries=3)
             if st != 200:
                 print("fire fail", kid, st, str(b)[:120], flush=True)
                 continue
-            deadline = time.time() + 90
+            deadline = time.time() + 240
             s = None
             while time.time() < deadline:
                 time.sleep(5)
                 s = status(kid)
                 if s in TERMINAL:
                     break
+            if s not in TERMINAL:
+                # 超时说明服务端可能仍在跑；停止本轮，避免把并发叠到模型配额上
+                result[kid]["after"] = "timeout"
+                result[kid]["round"] = rnd
+                print(f"timeout {kid}; stop round", flush=True)
+                break
             result[kid]["after"] = s
             result[kid]["round"] = rnd
             time.sleep(args.interval)
@@ -81,7 +87,9 @@ def main():
     for kid, v in result.items():
         final[v["after"]] = final.get(v["after"], 0) + 1
     print("FINAL", final)
-    json.dump(result, open(args.out, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    out = {"completed": final.get("completed", 0), "failed": final.get("failed", 0),
+           "timeout": final.get("timeout", 0), "docs": result}
+    json.dump(out, open(args.out, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 
 
 if __name__ == "__main__":
