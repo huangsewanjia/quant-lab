@@ -1263,9 +1263,18 @@ industry_catalog_change(catalog_industry, catalog_indicator, field_name,
 * 美国 = EIA-860M 台账中 `Technology` 含 `Batter` 的机组（≥1MW 公用事业口径），
   只有大储；工商储/户储不在 860M 范围内。
 * 欧洲 = EMMES 口径 **含 UK/NO/CH，不等于 EU27**；摘要里 2022/2023 为约数（原文 `about`）。
+  2023 分项按原文 **BtM（表后/用户侧）7GW = 分布式、FoM（表前）3GW = 大储**；
+  WORK-704 复审 B2 指出首版把两者写反，已修正并重装（原始组号见 `emmes_editions/data.csv` 的 evidence）。
 * 中国商用车 = CAAM 总量（含燃油+新能源），`sales`（当月）与 `sales_cum`（年内累计）两个 metric。
+* **与 `industry_cnesa_storage` 的重叠指标（2025 年末新型储能累计功率）逐值比对**：
+  CNESA **144.7 GW**（`period=2026-01`，即 2025 年末，`cnesa.org` id=7798）vs 能源局 **136.0 GW**
+  （`period=2025-12-31`，`nea.gov.cn/xwfb/202601zb`），**Δ = −8.7 GW（−6.01%）**。
+  两家口径不同（CNESA「新型储能累计」/ 能源局「已建成投运」），差异并列，不取平均、不抹平；
+  C10 的 `cnesa_overlap` 子闸每次运行都会把这两个数与差值打进闸报告。
 * 欧洲商用车 = Eurostat **新注册**（不是销量），`ELC` 只含纯电、不含 PHEV；合计段只在
-  轻客/中重卡/客车三块同时具备 TOTAL 与 ELC 时计算（当前 2013–2021 齐全）。
+  轻客/中重卡/客车三块同时具备 TOTAL 与 ELC 时计算（实测合计 2013–2024 有值）。
+  覆盖边界：`sales` 到 2025（客车/中重卡/轻客均有），`nev_sales`/`nev_share` 算到 2024，
+  2025 年只有轻客有纯电口径 —— 客车 2025 的电动化率缺失已进断档台账（`kind=tail`）。
 
 ### 15.4 链路与复跑
 
@@ -1287,7 +1296,7 @@ cd /srv/share/quantdb/raw/industry_alt/emmes_editions   && $P fetch.py
 cd /srv/share/quantdb/raw/industry_alt/eurostat_cv       && $P fetch.py
 cd /srv/share/quantdb/code/quant-lab
 $P -m db.etl.industry load --sources nea_storage,eia860m_batteries,emmes_editions,caam_cv,eurostat_cv
-$P -m db.etl.industry gap-ledger          # 断档入台账（幂等）
+$P -m db.etl.industry gap-ledger          # 只列出断档；人工核对理由后加 --confirm 才写台账
 $P -m db.etl.industry catalog-state       # data_catalog「我们现有」回填 + 留痕（幂等）
 $P -m db.checks.industry all
 ```
@@ -1302,7 +1311,9 @@ $P -m db.checks.industry all
 | 区域词表 | 两表 `region ∈ {CN,EU,US,JP,KR,SEA}`；空表由 C1 负责 |
 | 指标/频率词表 | ESS：cum_power/cum_energy/added_power/added_energy；CV：sales/sales_cum/nev_sales/nev_share/battery_gwh；freq ∈ annual/quarterly/monthly |
 | 时间轴连续性 | 同 (区域,细分,指标,频率) 内按频率补齐，缺期必须命中代码允许清单或 `industry_gap_ledger` 一行；台账里「有解释但数据已补」记 stale，不判 FAIL |
-| 分项相加=合计 | EU 同 (period, metric) 下 大储+分布式 = 合计，相对容差 0.1% |
+| 分项相加=合计 | EU 同 (period, metric) 下 大储+分布式 = 合计，相对容差 0.1%；有合计但只披露一块分项判 FAIL |
+| Δ 相加=合计 Δ | 相邻期 `cum` 差 vs 当期 `added`（同 freq 内比，年度与季度不混算），5% 容差，全部差异逐条列出；实测 EU 2025：Δ=13.7 GW vs 新增 13.5 GW（差 1.46%，摘要约数/改版，列出不抹平） |
+| CNESA 重叠比对 | 2025 年末 CN 累计功率：CNESA 144.7 GW vs 能源局 136.0 GW，Δ −8.7 GW（−6.01%），每次运行写入闸报告 |
 | 累计不减 / 新增≤累计 | 同 (区域,细分) 的 cum 序列单调不减；同期 added ≤ cum |
 | 占比不越界 | nev_share ∈ [0,100]；nev_sales ≤ sales |
 
@@ -1318,7 +1329,7 @@ C10 断档 32 条、未解释 0 条、stale 台账 0 条）。
 [nea_storage]      rows=10  bytes=7241   time_range={'min': '2023-12', 'max': '2026-09'} sha256=9cd4d6a088cef118…
 [eia860m_batteries]{"rows": 152, "snapshot_month": "2026-10", "battery_generators": 1159,
                     "csv_bytes": 7887, "csv_sha256": "af7c9e660d4fcceea945e4e7edeb9ffc…"}
-[emmes_editions]   {"rows": 8, "csv_bytes": 2208, "csv_sha256": "9c17082daec78103…"}
+[emmes_editions]   {"rows": 8, "csv_bytes": 2494, "csv_sha256": "9c17082daec78103…"}
 [eurostat_cv]      {"rows": 399, "csv_bytes": 20522, "csv_sha256": "10ed3e6b178af66b…"}
 ```
 
@@ -1343,7 +1354,7 @@ C10 断档 32 条、未解释 0 条、stale 台账 0 条）。
 ### 15.7 未取到清单（逐条，附实测）
 
 1. **日本 / 韩国 / 东南亚储能装机**：ANRE 202 / KEA 连接失败 / ACE 无序列（见 §15.6 探针）。
-   台账里没有对应行——不是「填 0」，是这两个区域目前**一行都没有**，`region` 词表保留 JP/KR/SEA 备将来接入。
+   台账里没有对应行——不是「填 0」，是这三个区域目前**一行都没有**，`region` 词表保留 JP/KR/SEA 备将来接入。
 2. **美国商用车电动化（G18·US）**：AFDC 数据页 404、ACT Research 付费；本轮未取到。
 3. **带电量（`battery_gwh`）**：G02/G18 两端都无公开结构化源；CBEA 连接失败。指标位已建、当前 0 行。
 4. **中国新能源商用车拆分**：CAAM 公开的「商用车产销情况简析」与「新能源汽车产销情况简析」
@@ -1382,3 +1393,25 @@ DROP TABLE industry_catalog_change;
 代码回滚：`git revert <本单提交>`；raw 快照（`raw/industry/nea_storage/`、
 `raw/industry_alt/{eia860m_batteries,emmes_editions,eurostat_cv}/`）只增不删，回滚代码不影响它们。
 `industry_catalog_map` 里本单加的 5 行是 schema 字面量，删表/回滚后重跑 `apply_schema` 会按旧字面量重建。
+
+### 15.9 独立复审处置（R1，2026-11-30）
+
+首轮独立审查（子代理，审 `22dd51f`）判 `NEEDS WORK`、6 条 blocking，逐条处置如下：
+
+| 编号 | 问题 | 处置 | 验证 |
+|---|---|---|---|
+| B1 | `--full` 对多源表逐源清表，后装的抹掉先装的（ESS 170→8 行） | `run_load` 先按表统计源数，多源表只清一次、随后各源走分区模式 | 生产 `load --full --sources <5 源>` 后仍 170/273 行；新增用例 `test_full_load_keeps_all_sources_of_shared_table` |
+| B2 | EMMES 2023 分项 BtM/FoM 写反（BtM=分布式 7GW、FoM=大储 3GW） | 修 fetcher 组号映射、重抓重装；目录与文档同步 | 库里 分布式 7.0 / 大储 3.0；`data.csv` evidence 保留原句 |
+| B3 | `gap-ledger` 自动用模板解释任何新断档，可把抓取事故洗成「上游未披露」 | 默认只列不写，必须 `--confirm`；无 (表,区域) 理由直接报错；复跑脚本不再自动写台账 | 新增用例 `test_gap_ledger_requires_confirm` |
+| B4 | 台账 `source_url` 按表硬编码，EU 断档写成国家能源局 | 改为按 (表, 区域) 映射，并修正已写入的 EU 行 | `select ... from industry_gap_ledger` 复核来源 |
+| B5 | 未做与 `industry_cnesa_storage` 的逐值比对 | C10 增 `cnesa_overlap` 子闸；§15.3 列出 144.7 vs 136.0、Δ −8.7 GW | 闸报告 `checks.cnesa_overlap.rows` |
+| B6 | 缺「Δ 相加 = 合计 Δ」勾稽 | C10 增 `delta_reconciliation`（同 freq 内比、5% 容差、逐条列出） | 实测 EU 2025 Δ=13.7 vs 新增 13.5（1.46%）列出 |
+| S1 | EMMES 版次字符串比较（10.0 < 9.0） | 改数值比较，落选值写进 `caliber` | 新增用例 `test_emmes_10_0_beats_9_0_same_key` |
+| S4 | 业务键漏 `freq` | `BUSINESS_KEYS` 补 `freq` | `industry_load_diff` 不再把 annual/Q4 混为同一行 |
+| S6 | 空快照时 `_ess_frame` KeyError | 返回 13 列空表 | 代码路径 |
+| S7 | 尾部缺期（sales 到 2025、电动化率到 2024）漏判 | `compute_gaps` 增 `kind=tail`；台账登记 2 行 | C10 `gaps` 含 tail 项 |
+| S8 | 目录/文档的覆盖年份写错 | 改为 2013–2025（占比到 2024） | `data_catalog` 文本与 §15.3 一致 |
+
+未处置（记录在案，不静默）：S2 `industry_load_audit` 主键 `(run_id, table_name)` 在多源同表时
+只留最后一条源记录（C5 仍按表数判定，`meta/industry/load-*.json` 保留逐源明细）；S3 已按数据集
+改 URL；S5 测试已补 4 类 mutant 用例。复审第二轮对象：本段提交（见交付评论的 SHA）。

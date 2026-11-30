@@ -525,7 +525,16 @@ def _context_sentence(context: Any) -> str:
     return text[:400]
 
 
+ESS_COLUMNS = ["region", "segment", "period", "freq", "metric", "value", "unit",
+               "caliber", "source", "source_url", "published_date",
+               "fetched_at", "snapshot_id"]
+
+
 def _ess_frame(rows: list[dict], manifest: dict, source: str) -> pd.DataFrame:
+    if not rows:
+        # 空快照是上游故障的常见形态；这里给带列的空表，由装载侧按 0 行处理，
+        # 不让 KeyError 这种不可读异常冒出来（复审 S6）。
+        return pd.DataFrame(columns=ESS_COLUMNS)
     fetched = _manifest_fetched_at(manifest)
     snap = _manifest_snapshot(manifest)
     out = pd.DataFrame(rows)
@@ -588,13 +597,24 @@ def transform_emmes(raw: pd.DataFrame, manifest: dict) -> pd.DataFrame:
     # 同一 (期, 段, 指标) 可能被多版摘要重复披露：保留版次最高的一条，
     # 被覆盖的写法记进 caliber，不丢。
     seg_map = {"total": "合计", "utility_scale": "大储", "btm": "分布式"}
+
+    def edition_rank(text: str) -> float:
+        m = re.search(r"([\d.]+)", _text(text))
+        return float(m.group(1)) if m else 0.0
+
     best: dict[tuple[str, str, str], dict] = {}
+    dropped: dict[tuple[str, str, str], list[dict]] = {}
     for r in raw.to_dict("records"):
         key = (_text(r["period"]), _text(r["segment"]), _text(r["metric"]))
         rec = r
         prev = best.get(key)
-        if prev is None or _text(rec["edition"]) > _text(prev["edition"]):
+        # 版次是「10.0 > 9.0」的数值比较，字符串比较会把 10.0 判成更旧（WORK-704 复审 S1）
+        if prev is None or edition_rank(rec["edition"]) > edition_rank(prev["edition"]):
+            if prev is not None:
+                dropped.setdefault(key, []).append(prev)
             best[key] = rec
+        else:
+            dropped.setdefault(key, []).append(rec)
     rows = []
     for (_, _, _), r in best.items():
         unit = _text(r["unit"])
@@ -603,7 +623,11 @@ def transform_emmes(raw: pd.DataFrame, manifest: dict) -> pd.DataFrame:
             period=_period_end(r["period"], "annual"), freq="annual",
             metric=_text(r["metric"]), value=float(r["value"]), unit=unit,
             caliber=(f"{_text(r['edition'])} 新闻摘要（EMMES 口径含 UK/NO/CH，不等于 EU27）；"
-                     f"数值可能为约数，按摘要原样收录｜原句：{_context_sentence(r.get('evidence'))}"),
+                     f"数值可能为约数，按摘要原样收录"
+                     + "".join(f"｜同键旧版 {_text(d['edition'])} 披露 {d['value']}"
+                               for d in dropped.get((_text(r["period"]), _text(r["segment"]),
+                                                     _text(r["metric"])), []))
+                     + f"｜原句：{_context_sentence(r.get('evidence'))}"),
             source_url=_text(r["source_url"]), published_date=None,
         ))
     return _ess_frame(rows, manifest, "EMMES")
@@ -665,6 +689,10 @@ def transform_caam_cv(raw: pd.DataFrame, manifest: dict) -> pd.DataFrame:
     return out.sort_values(["period", "metric"]).reset_index(drop=True)
 
 
+EUROSTAT_CV_URL = ("https://ec.europa.eu/eurostat/databrowser/view/road_eqr_lormot/"
+                   "default/table?lang=en")
+
+
 def transform_eurostat_cv(raw: pd.DataFrame, manifest: dict) -> pd.DataFrame:
     """欧洲商用车「新注册」按能源类型：轻客 / 中重卡 / 客车，销量与电动化率。
 
@@ -697,6 +725,8 @@ def transform_eurostat_cv(raw: pd.DataFrame, manifest: dict) -> pd.DataFrame:
         if total is None and nev is None:
             continue
         url = ("https://ec.europa.eu/eurostat/databrowser/view/road_eqr_lormot/"
+               "default/table?lang=en" if dataset == "road_eqr_lormot" else
+               "https://ec.europa.eu/eurostat/databrowser/view/road_eqr_busmot/"
                "default/table?lang=en")
         period = _period_end(year, "annual")
         if total is not None:
@@ -731,13 +761,15 @@ def transform_eurostat_cv(raw: pd.DataFrame, manifest: dict) -> pd.DataFrame:
         period = _period_end(year, "annual")
         rows.append(dict(region="EU", segment="合计", period=period, freq="annual",
                          metric="sales", value=agg["total"] / 1e4, unit="万辆",
-                         caliber="轻客+中重卡+客车三块 Eurostat 口径相加", source="Eurostat",
-                         source_url="https://ec.europa.eu/eurostat/databrowser/view/road_eqr_lormot/default/table?lang=en",
+                         caliber=("轻客+中重卡+客车三块 Eurostat 口径相加｜数据源："
+                                  "road_eqr_lormot + road_eqr_busmot"), source="Eurostat",
+                         source_url=EUROSTAT_CV_URL,
                          published_date=None, fetched_at=fetched, snapshot_id=snap))
         rows.append(dict(region="EU", segment="合计", period=period, freq="annual",
                          metric="nev_sales", value=agg["nev"] / 1e4, unit="万辆",
-                         caliber="轻客+中重卡+客车三块 Eurostat 口径相加", source="Eurostat",
-                         source_url="https://ec.europa.eu/eurostat/databrowser/view/road_eqr_lormot/default/table?lang=en",
+                         caliber=("轻客+中重卡+客车三块 Eurostat 口径相加｜数据源："
+                                  "road_eqr_lormot + road_eqr_busmot"), source="Eurostat",
+                         source_url=EUROSTAT_CV_URL,
                          published_date=None, fetched_at=fetched, snapshot_id=snap))
         rows.append(dict(region="EU", segment="合计", period=period, freq="annual",
                          metric="nev_share", value=round(agg["nev"] / agg["total"] * 100, 2),
@@ -924,8 +956,8 @@ BUSINESS_KEYS: dict[str, list[str]] = {
     "industry_ppi_spot_prices": ["goods_id", "spec", "market", "supplier", "as_of"],
     "industry_trendforce_spot_price": ["snapshot_date", "series", "spec"],
     "industry_benchmark_public_index": ["snapshot_date", "kind", "name"],
-    "industry_ess_capacity_region": ["region", "segment", "period", "metric"],
-    "industry_cv_electrification": ["region", "segment", "period", "metric"],
+    "industry_ess_capacity_region": ["region", "segment", "period", "freq", "metric"],
+    "industry_cv_electrification": ["region", "segment", "period", "freq", "metric"],
 }
 
 DIFF_TEXT_LIMIT = 4000
@@ -1394,6 +1426,10 @@ def apply_schema(con: duckdb.DuckDBPyConnection) -> None:
     con.execute(SCHEMA_INDUSTRY_SQL.read_text(encoding="utf-8"))
 
 
+def _owners_of(source: Source, group: list[Source]) -> int:
+    return sum(1 for s in group if s.table == source.table)
+
+
 def _load_group(
     con: duckdb.DuckDBPyConnection,
     sources: list[Source],
@@ -1402,7 +1438,9 @@ def _load_group(
 ) -> list[dict[str, Any]]:
     results: list[dict[str, Any]] = []
     for source in sources:
-        result = load_source(con, source, run_id, full=full)
+        # 多源表已在 run_load 里统一清过，逐源再清一次会互相抹掉
+        per_source_full = full and sources and _owners_of(source, sources) == 1
+        result = load_source(con, source, run_id, full=per_source_full)
         results.append(result)
         print(
             f"[industry] {result['table']:<42} raw={result['raw_rows']:>6} "
@@ -1431,6 +1469,13 @@ def run_load(
 
     observation = [s for s in selected if s in SOURCES]
     forecast = [s for s in selected if s in FORECAST_SOURCES]
+    # --full 的语义是「清表重装」；多个源写同一张拼装表时，如果每个源都 DELETE 整表，
+    # 后装的源会抹掉先装的源（WORK-704 复审 B1 实测：ESS 170→8 行）。所以这里先按表
+    # 统计源数，多源表在装载前只清一次、随后各源退回分区模式（full=False）。
+    owners: dict[str, int] = {}
+    for src in observation:
+        owners[src.table] = owners.get(src.table, 0) + 1
+    shared_tables = {t for t, n in owners.items() if n > 1}
     if not observation and not forecast:
         print("[industry] 没有符合筛选条件的源，未装载", flush=True)
         return 0
@@ -1451,6 +1496,11 @@ def run_load(
         repaired = backfill_diff_provenance(con)
         if repaired:
             print(f"[industry] 补齐早期变更行的出处页/原句：{repaired} 行", flush=True)
+        if full and shared_tables:
+            for table in sorted(shared_tables):
+                con.execute(f"DELETE FROM {table}").fetchall()
+                print(f"[industry] --full：多源表 {table} 已整表清空一次，随后按分区装入",
+                      flush=True)
         if observation:
             results = _load_group(con, observation, run_id, full)
         if forecast:
@@ -1512,7 +1562,7 @@ CATALOG_STATE: list[dict[str, str]] = [
         "industry": "储能与电力设备", "region": "欧洲",
         "indicator": "欧洲储能装机与应用结构",
         "new": ("部分：industry_ess_capacity_region（EU）2022 新增 4.5GW、2023 新增 10GW"
-                "（大储 7GW + 分布式 3GW）、2025 新增 13.5GW/26.4GWh；累计 2024 年 89GW、"
+                "（分布式 BtM 7GW + 大储 FoM 3GW）、2025 新增 13.5GW/26.4GWh；累计 2024 年 89GW、"
                 "2025 年 102.7GW；EMMES 口径含 UK/NO/CH，不等于 EU27"),
         "reason": "WORK-704 实测覆盖：EMMES 7.0/8.0/9.0/10.0 摘要",
         "url": "https://energystorageeurope.eu/publication/",
@@ -1529,9 +1579,9 @@ CATALOG_STATE: list[dict[str, str]] = [
     {
         "industry": "新能源车", "region": "欧洲",
         "indicator": "欧洲新车注册量与动力类型结构",
-        "new": ("部分：industry_cv_electrification（EU）2019-2024 轻客/中重卡/客车新注册"
-                "与纯电占比（Eurostat road_eqr_lormot / road_eqr_busmot，ELC 口径）；"
-                "乘用车未接（另有 OWID 年度数据）"),
+        "new": ("部分：industry_cv_electrification（EU）2013-2025 轻客/中重卡/客车新注册"
+                "（ELC 纯电口径与合计，合计算到 2024）、占比算到 2024；Eurostat "
+                "road_eqr_lormot / road_eqr_busmot；乘用车未接（另有 OWID 年度数据）"),
         "reason": "WORK-704 实测覆盖：Eurostat 新注册车辆数据集",
         "url": "https://ec.europa.eu/eurostat/databrowser/view/road_eqr_lormot/default/table?lang=en",
     },
@@ -1567,11 +1617,27 @@ def run_catalog_state(dry_run: bool = False) -> int:
                 'AND "指标名" = ?',
                 [item["new"], item["industry"], item["region"], item["indicator"]],
             )
-            con.execute(
-                "INSERT OR REPLACE INTO industry_catalog_change VALUES (?,?,?,?,?,?,?,?)",
-                [item["industry"], item["indicator"], "我们现有", old, item["new"],
-                 item["reason"], item["url"], today],
-            )
+            # 同一 (指标, 字段, 变更日) 已有一条时，保留首次的原值、只刷新新值：
+            # 同一天改两次（例如口径纠正）不能把「原值=无」覆盖成中间态。
+            prior = con.execute(
+                "SELECT old_value FROM industry_catalog_change WHERE catalog_industry = ? "
+                "AND catalog_indicator = ? AND field_name = '我们现有' AND changed_at = ?",
+                [item["industry"], item["indicator"], today],
+            ).fetchone()
+            if prior is not None:
+                con.execute(
+                    "UPDATE industry_catalog_change SET new_value = ?, reason = ?, source_url = ? "
+                    "WHERE catalog_industry = ? AND catalog_indicator = ? "
+                    "AND field_name = '我们现有' AND changed_at = ?",
+                    [item["new"], item["reason"], item["url"], item["industry"],
+                     item["indicator"], today],
+                )
+            else:
+                con.execute(
+                    "INSERT OR REPLACE INTO industry_catalog_change VALUES (?,?,?,?,?,?,?,?)",
+                    [item["industry"], item["indicator"], "我们现有", old, item["new"],
+                     item["reason"], item["url"], today],
+                )
             changed += 1
         con.execute("CHECKPOINT")
     print(f"[catalog] 本次变更 {changed} 行（dry_run={dry_run}）", flush=True)
@@ -1599,9 +1665,15 @@ GAP_REASONS: dict[tuple[str, str], str] = {
     ("industry_ess_capacity_region", "US"):
         "EIA-860M 台账该期无电池机组投运记录",
 }
+# 断档来源按 (表, 区域) 映射：来源必须指向真正没披露那期数据的机构，
+# 按表名一刀切会把 EU 的 EMMES 断档写成国家能源局（WORK-704 复审 B4）。
 GAP_SOURCE = {
-    "industry_cv_electrification": "https://www.auto-stats.org.cn/",
-    "industry_ess_capacity_region": "https://www.nea.gov.cn/xwfb/",
+    ("industry_ess_capacity_region", "CN"): "https://www.nea.gov.cn/xwfb/",
+    ("industry_ess_capacity_region", "US"): "https://www.eia.gov/electricity/data/eia860m/",
+    ("industry_ess_capacity_region", "EU"): "https://energystorageeurope.eu/publication/",
+    ("industry_cv_electrification", "CN"): "https://auto-stats.org.cn/",
+    ("industry_cv_electrification", "EU"):
+        "https://ec.europa.eu/eurostat/databrowser/view/road_eqr_lormot/default/table?lang=en",
 }
 
 
@@ -1609,8 +1681,12 @@ def _gap_key(table: str, region: str, segment: str, metric: str, period: str):
     return (table, region, segment, metric, dt.date.fromisoformat(period))
 
 
-def run_gap_ledger(dry_run: bool = False) -> int:
-    """把当前断档写进 industry_gap_ledger（幂等：已存在同键就跳过）。"""
+def run_gap_ledger(confirm: bool = False) -> int:
+    """列出当前断档；只有显式 --confirm 才写台账（幂等：同键已存在就跳过）。
+
+    这条命令不是「把闸刷绿的工具」：默认只打印，写库要人看完理由再点头。
+    没有 (表, 区域) 对应理由的断档直接报错，不拿「待补」之类的空话顶上（复审 B3）。
+    """
     from ..checks import industry as checks_mod
 
     inserted = 0
@@ -1626,21 +1702,27 @@ def run_gap_ledger(dry_run: bool = False) -> int:
                 "AND segment = ? AND metric = ? AND period = ?", list(key)).fetchone()
             if exists:
                 continue
-            reason = GAP_REASONS.get((gap["table"], gap["region"]),
-                                     "上游未披露该期，待补")
-            print(f"[gap] {'DRY ' if dry_run else ''}{key[0]} {key[1]}/{key[2]}/{key[3]} "
-                  f"{key[4]}", flush=True)
-            if dry_run:
+            if (gap["table"], gap["region"]) not in GAP_REASONS:
+                raise SystemExit(
+                    f"[gap] 未登记断档理由: {gap['table']}/{gap['region']} {gap['period']}；"
+                    "先补 GAP_REASONS 并核对来源，不许用模板话兜底")
+            reason = GAP_REASONS[(gap["table"], gap["region"])]
+            print(f"[gap] {'WRITE ' if confirm else 'LIST  '}{key[0]} {key[1]}/{key[2]}/"
+                  f"{key[3]} {key[4]}｜{reason[:40]}", flush=True)
+            if not confirm:
                 continue
             con.execute(
                 "INSERT OR REPLACE INTO industry_gap_ledger VALUES (?,?,?,?,?,?,?,?,?)",
                 [gap["table"], gap["region"], gap["segment"], gap["metric"],
                  dt.date.fromisoformat(gap["period"]), gap["freq"], reason,
-                 GAP_SOURCE.get(gap["table"]), today],
+                 GAP_SOURCE.get((gap["table"], gap["region"])), today],
             )
             inserted += 1
         con.execute("CHECKPOINT")
-    print(f"[gap] 新增台账 {inserted} 行（dry_run={dry_run}）", flush=True)
+    if not confirm:
+        print(f"[gap] 只列出 {len(gaps)} 条断档，未写库（加 --confirm 才落台账）", flush=True)
+    else:
+        print(f"[gap] 新增台账 {inserted} 行", flush=True)
     return 0
 
 
@@ -1655,8 +1737,9 @@ def build_parser() -> argparse.ArgumentParser:
     load.add_argument("--full", action="store_true", help="清表重装（排查用）")
     cat = sub.add_parser("catalog-state", help="回填 data_catalog「我们现有」并记账")
     cat.add_argument("--dry-run", action="store_true", help="只打印将要改什么")
-    gap = sub.add_parser("gap-ledger", help="把当前断档登记进 industry_gap_ledger")
-    gap.add_argument("--dry-run", action="store_true", help="只打印将要登记什么")
+    gap = sub.add_parser("gap-ledger", help="列出断档；--confirm 才登记进 industry_gap_ledger")
+    gap.add_argument("--confirm", action="store_true",
+                     help="确认理由后写入台账（默认只列不写）")
     return parser
 
 
@@ -1668,7 +1751,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "catalog-state":
         return run_catalog_state(dry_run=args.dry_run)
     if args.command == "gap-ledger":
-        return run_gap_ledger(dry_run=args.dry_run)
+        return run_gap_ledger(confirm=args.confirm)
     return 2
 
 

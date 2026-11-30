@@ -224,3 +224,110 @@ def test_c10_segment_sum_and_monotonic(qdb):
         ok, detail = checks.c10_region_axis(con)
         assert not ok
         assert detail["checks"]["cumulative_monotonic"]["violations"]
+
+
+# ---------------------------------------------------------------------------
+# 复审回归（WORK-704 R1）：这些用例能抓住「换算系数改错 / 断档分支被删」的 mutant
+# ---------------------------------------------------------------------------
+
+def test_eia_mw_and_mwh_convert_to_gw_and_gwh(qdb):
+    _prepare_db(qdb)
+    _write_csv("eia860m_batteries", [
+        dict(period="2020-12-31", freq="annual", metric="added_power",
+             value=1000.0, unit="MW", snapshot_month="2026-10"),
+        dict(period="2020-12-31", freq="annual", metric="added_energy",
+             value=2000.0, unit="MWh", snapshot_month="2026-10"),
+    ], ["period", "freq", "metric", "value", "unit", "snapshot_month"])
+    with qdb.duckdb_connect() as con:
+        ind.load_source(con, ind.SOURCE_BY_NAME["eia860m_batteries"], "run-eia")
+        got = dict(con.execute(
+            "SELECT metric, value FROM industry_ess_capacity_region").fetchall())
+    assert got["added_power"] == pytest.approx(1.0)    # 1000 MW = 1 GW
+    assert got["added_energy"] == pytest.approx(2.0)   # 2000 MWh = 2 GWh
+
+
+def test_yi_qian_wa_converts_to_gw(qdb):
+    _prepare_db(qdb)
+    _write_parquet("nea_storage", [
+        dict(dataset="nea_storage", source="国家能源局", source_url="http://example/x",
+             period="2025-12", period_raw="截至2025年底", metric="cum_power",
+             value=1.36, unit="亿千瓦", context="原句"),
+    ])
+    with qdb.duckdb_connect() as con:
+        ind.load_source(con, ind.SOURCE_BY_NAME["nea_storage"], "run-yi")
+        value = con.execute(
+            "SELECT value FROM industry_ess_capacity_region").fetchone()[0]
+    assert value == pytest.approx(136.0)   # 1.36 亿千瓦 = 136 GW（不是 13.6）
+
+
+def test_quarterly_gap_is_detected(qdb):
+    _prepare_db(qdb)
+    with qdb.duckdb_connect() as con:
+        _seed_ess(con, [
+            _ess("US", "大储", dt.date(2021, 3, 31), "quarterly", "cum_power", 1.0),
+            _ess("US", "大储", dt.date(2021, 9, 30), "quarterly", "cum_power", 2.0),
+        ])
+        gaps = {(g["region"], g["period"]) for g in checks.compute_gaps(con)}
+    assert ("US", "2021-06-30") in gaps
+    assert ("US", "2021-12-31") not in gaps     # 尾部不补，交给台账的 tail 规则
+
+
+def test_emmes_10_0_beats_9_0_same_key(qdb):
+    _prepare_db(qdb)
+    _write_csv("emmes_editions", [
+        dict(period="2025-12-31", segment="total", metric="cum_power", value=100.0,
+             unit="GW", edition="EMMES 9.0", evidence="9", source_url="http://example/e9"),
+        dict(period="2025-12-31", segment="total", metric="cum_power", value=102.7,
+             unit="GW", edition="EMMES 10.0", evidence="10", source_url="http://example/e10"),
+    ], ["period", "segment", "metric", "value", "unit", "edition", "evidence", "source_url"])
+    with qdb.duckdb_connect() as con:
+        ind.load_source(con, ind.SOURCE_BY_NAME["emmes_editions"], "run-e10")
+        row = con.execute(
+            "SELECT value, caliber FROM industry_ess_capacity_region").fetchone()
+    assert row[0] == pytest.approx(102.7)          # 10.0 比 9.0 新（字符串比较会取 100）
+    assert "9.0 披露 100.0" in row[1]               # 落选值不丢
+
+
+def test_full_load_keeps_all_sources_of_shared_table(qdb):
+    _prepare_db(qdb)
+    _write_parquet("nea_storage", [
+        dict(dataset="nea_storage", source="国家能源局", source_url="http://example/n",
+             period="2025-12", period_raw="2025", metric="cum_power",
+             value=136.0, unit="GW", context="原句"),
+    ])
+    _write_csv("eia860m_batteries", [
+        dict(period="2020-12-31", freq="annual", metric="cum_power",
+             value=1.0, unit="GW", snapshot_month="2026-10"),
+    ], ["period", "freq", "metric", "value", "unit", "snapshot_month"])
+    import duckdb as _duckdb
+
+    with qdb.duckdb_connect() as con:
+        ind.apply_schema(con)
+        for src in ("nea_storage", "eia860m_batteries"):
+            ind.load_source(con, ind.SOURCE_BY_NAME[src], "run-pre")
+        # 模拟 run_load 的 --full：多源表先整表清一次，然后各源按分区装入
+        con.execute("DELETE FROM industry_ess_capacity_region").fetchall()
+        ind._load_group(con, [ind.SOURCE_BY_NAME["nea_storage"],
+                              ind.SOURCE_BY_NAME["eia860m_batteries"]], "run-full", False)
+        regions = {r[0] for r in con.execute(
+            "SELECT DISTINCT region FROM industry_ess_capacity_region").fetchall()}
+    assert regions == {"CN", "US"}, "多源表 --full 不许只剩最后一个源"
+
+
+def test_gap_ledger_requires_confirm(qdb, capsys):
+    _prepare_db(qdb)
+    with qdb.duckdb_connect() as con:
+        _seed_ess(con, [
+            _ess("US", "大储", dt.date(2021, 12, 31), "annual", "cum_power", 1.0),
+            _ess("US", "大储", dt.date(2023, 12, 31), "annual", "cum_power", 3.0),
+        ])
+    ind.run_gap_ledger()                       # 默认只列不写
+    with qdb.duckdb_connect() as con:
+        assert con.execute("SELECT count(*) FROM industry_gap_ledger").fetchone()[0] == 0
+    ind.run_gap_ledger(confirm=True)
+    with qdb.duckdb_connect() as con:
+        rows = con.execute(
+            "SELECT table_name, region, source_url FROM industry_gap_ledger").fetchall()
+        ok, _ = checks.c10_region_axis(con)
+    assert rows and rows[0][2].startswith("https://www.eia.gov")
+    assert ok

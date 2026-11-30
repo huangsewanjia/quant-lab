@@ -22,7 +22,14 @@
 - **复跑**：`scripts/work704_rerun.sh` 一条命令抓取→装载→台账→10 闸；文档 `docs/industry-ingest-2026.md` §15。
 
 实测（2026-11-30 09:27 CST，一次完整装载）：ESS 170 行 / CV 273 行 / 断档台账 32 行 / 目录留痕 5 行；
-C1–C10 全 PASS；`pytest db/tests/` 273 项全过（新增 `db/tests/test_region_axis.py` 6 项）。
+C1–C10 全 PASS；`pytest db/tests/` 246 项全过（本分支；live 树 279 项，多出的是其它单的测试文件），
+新增 `db/tests/test_region_axis.py` 12 项（含复审回归：EIA MW/MWh、亿千瓦、季度断档、EMMES 10.0 取舍、
+多源 `--full`、台账确认门槛）。
+
+复审处置（R1，`22dd51f` → 本次提交）：6 条 blocking 全部修复 —— `--full` 多源表只清一次、
+EMMES 2023 BtM/FoM 分项纠正、台账必须 `--confirm` 且来源按 (表,区域)、C10 增 `cnesa_overlap`
+（144.7 vs 136.0，Δ −8.7GW）与 `delta_reconciliation`（EU 2025 13.7 vs 13.5 逐条列出）、
+业务键补 `freq`、空快照不再 KeyError、尾部缺期进台账。
 
 未取到（不填估算）：日韩与东南亚储能、美国商用车、两端带电量、中国新能源商用车拆分、
 中国储能 2019–2022、美国并网队列（LBNL 403）、欧洲 2024 年度新增（EMMES 只给累计）——

@@ -48,7 +48,7 @@ def report_dir() -> Path:
 
 
 # 多个源可能写同一张拼装表（WORK-704：G02 三源、G18 两源），审计按「表」记一行，
-# 所以这里要去重，否则 C1/C5/C9 会按源数（23）而非表数（19）算覆盖率。
+# 所以这里要去重，否则 C1/C5/C9 会按源数（22）而非表数（19）算覆盖率。
 TABLES = list(dict.fromkeys(s.table for s in SOURCES))
 
 # 每张带单位列的表允许的单位词表（与 schema 列注释一致）。上游悄悄改单位时
@@ -764,7 +764,10 @@ def _period_seq(freq: str, dates: list[dt.date]) -> list[str]:
 
 
 def compute_gaps(con) -> list[dict[str, Any]]:
-    """两张拼装表里所有超出允许清单的断档（不做台账判定，台账判定在 C10）。"""
+    """两张拼装表的所有断档：区间内缺期 + 尾部「只有总量没有电动化率」。
+
+    不做台账判定（台账判定在 C10）：这里只回答「哪一期没有」。
+    """
     gaps: list[dict[str, Any]] = []
     for t in REGION_AXIS_TABLES:
         rows = con.execute(
@@ -776,7 +779,21 @@ def compute_gaps(con) -> list[dict[str, Any]]:
         for (region, segment, metric, freq), dates in series.items():
             for missing in _period_seq(freq, dates):
                 gaps.append({"table": t, "region": region, "segment": segment,
-                             "metric": metric, "freq": freq, "period": missing})
+                             "metric": metric, "freq": freq, "period": missing, "kind": "inner"})
+        if t != CV_TABLE:
+            continue
+        # 尾部缺口：同 (区域,细分) 下 sales 到 2025、而 nev_sales/nev_share 只到 2024，
+        # 等于最近一年只有总量没有电动化率（复审 S7）。
+        for region, segment, metric, freq, latest in rows:
+            if metric != "sales":
+                continue
+            for ev_metric in ("nev_sales", "nev_share"):
+                ev_latest = max((p for r, g, m, f, p in rows
+                                 if (r, g, m) == (region, segment, ev_metric)), default=None)
+                if ev_latest is not None and ev_latest < latest:
+                    gaps.append({"table": t, "region": region, "segment": segment,
+                                 "metric": ev_metric, "freq": freq,
+                                 "period": latest.isoformat(), "kind": "tail"})
     return gaps
 
 
@@ -846,21 +863,29 @@ def c10_region_axis(con) -> tuple[bool, dict[str, Any]]:
         f"""
         SELECT period, metric,
                sum(value) FILTER (WHERE segment IN ('大储', '分布式')) AS parts,
+               count(*) FILTER (WHERE segment IN ('大储', '分布式'))   AS n_parts,
                max(value) FILTER (WHERE segment = '合计')             AS total
         FROM {ESS_TABLE}
         WHERE region = 'EU'
         GROUP BY 1, 2
-        HAVING parts IS NOT NULL AND total IS NOT NULL
+        HAVING total IS NOT NULL
         """
     ).fetchall()
     split_bad = [
         {"period": str(p), "metric": m, "parts": round(a, 4), "total": round(b, 4)}
-        for p, m, a, b in split_rows if abs(a - b) > max(abs(b) * 0.001, 1e-9)
+        for p, m, a, _, b in split_rows
+        if a is not None and abs(a - b) > max(abs(b) * 0.001, 1e-9)
+    ]
+    missing_split = [
+        {"period": str(p), "metric": m, "parts_rows": int(n)}
+        for p, m, _, n, _ in split_rows if int(n) == 1
     ]
     checks["segment_sum_matches_total"] = {
-        "pairs": len(split_rows), "mismatch": split_bad,
-        "note": "pairs=0 表示该表没有分项/合计并存的口径，无从勾稽（不是 PASS 依据）",
-        "pass": not split_bad,
+        "pairs": sum(1 for *_, n, _ in [(r[0], r[1], r[2], r[3], r[4]) for r in split_rows] if n == 2),
+        "mismatch": split_bad, "missing_split": missing_split,
+        "note": "有合计且有 1 块分项（只披露一半）才判 FAIL；两段都没披露是上游口径所限，"
+                "由文档与断档台账说明，不在这里空转通过也不误杀",
+        "pass": not split_bad and not missing_split,
     }
     ok = ok and checks["segment_sum_matches_total"]["pass"]
 
@@ -916,6 +941,81 @@ def c10_region_axis(con) -> tuple[bool, dict[str, Any]]:
         "pass": int(share_bad) == 0 and not over_nev,
     }
     ok = ok and checks["share_within_bounds"]["pass"]
+
+    # Δ 相加 = 合计 Δ：相邻期累计差 vs 当期新增（WORK-704 复审 B6）。
+    # 允许 5% 相对误差（摘要约数、上游改版），超出说明累计与新增不是同一版数据；
+    # 所有差异都列出来（含容差内的），不抹平。
+    delta_rows = []
+    for t, cum, added in ((ESS_TABLE, "cum_power", "added_power"),
+                          (ESS_TABLE, "cum_energy", "added_energy")):
+        series = con.execute(
+            f"SELECT region, segment, freq, period, metric, value FROM {t} "
+            f"WHERE metric IN (?, ?) ORDER BY region, segment, freq, period",
+            [cum, added]).fetchall()
+        # 必须按 freq 分组：同一张表里 annual 与 quarterly 都会落在 12-31，
+        # 混在一起算 Δ 会得到 0 与「年度新增」配对的假差异（复审 B6 实测）。
+        cum_by: dict[tuple[str, str, str], list[tuple[dt.date, float]]] = {}
+        added_by: dict[tuple[str, str, str, dt.date], float] = {}
+        for region, segment, freq, period, metric, value in series:
+            if metric == cum:
+                cum_by.setdefault((region, segment, freq), []).append((period, value))
+            else:
+                added_by[(region, segment, freq, period)] = value
+        for key, points in cum_by.items():
+            points.sort()
+            for (p0, v0), (p1, v1) in zip(points, points[1:]):
+                diff = (p1 - p0).days
+                if diff > 400:  # 跨年比较只在相邻年度有意义
+                    continue
+                delta = v1 - v0
+                add = added_by.get((key[0], key[1], key[2], p1))
+                if add is None:
+                    continue
+                base = abs(delta) if abs(delta) > 1e-9 else 1.0
+                delta_rows.append({"table": t, "region": key[0], "segment": key[1],
+                                   "freq": key[2], "period": p1.isoformat(), "cum_delta": round(delta, 4),
+                                   "added": round(add, 4),
+                                   "rel_diff": round(abs(delta - add) / base, 4)})
+    delta_bad = [r for r in delta_rows if r["rel_diff"] > 0.05]
+    checks["delta_reconciliation"] = {
+        "pairs": len(delta_rows), "deltas": delta_rows, "out_of_tolerance": delta_bad,
+        "note": "Δ(累计) vs 新增；5% 容差，所有差异逐条列出（含容差内）",
+        "pass": not delta_bad,
+    }
+    ok = ok and checks["delta_reconciliation"]["pass"]
+
+    # 与既有 industry_cnesa_storage 的重叠指标逐值比对（WORK-704 复审 B5）：
+    # 只比「同一期、同一口径名」的累计功率，差异列出来，不合并、不取平均。
+    overlap = con.execute(
+        f"""
+        WITH cnesa AS (
+            SELECT period, value FROM industry_cnesa_storage
+            WHERE indicator = '新型储能累计装机规模' AND unit = 'GW'
+        ), ours AS (
+            SELECT period, value FROM {ESS_TABLE}
+            WHERE region = 'CN' AND metric = 'cum_power' AND segment = '合计'
+        )
+        SELECT c.period, c.value AS cnesa_gw, o.value AS ours_gw,
+               round(o.value - c.value, 4) AS diff_gw,
+               round((o.value - c.value) / c.value * 100, 2) AS diff_pct
+        -- CNESA 的期编码是「报告月」：2026-01 = 截至 2025-12 年底（见 schema 列注释），
+        -- 即年末次月 1 日；用 +1 DAY 对齐年末行（+1 MONTH 会落到次月同日而错过）。
+        FROM cnesa c JOIN ours o ON c.period = o.period + INTERVAL 1 DAY
+        ORDER BY c.period
+        """
+    ).fetchall()
+    cnesa_available = int(con.execute(
+        "SELECT count(*) FROM industry_cnesa_storage "
+        "WHERE indicator = '新型储能累计装机规模'").fetchone()[0])
+    checks["cnesa_overlap"] = {
+        "pairs": len(overlap), "cnesa_rows_available": cnesa_available,
+        "rows": [{"period": str(p), "cnesa_gw": a, "nea_gw": b,
+                  "diff_gw": d, "diff_pct": pct} for p, a, b, d, pct in overlap],
+        "note": "同末期不同机构口径；差异并列，不抹平（CNESA 新型储能累计 vs 能源局已建成投运）；"
+                "CNESA 无该指标行时按「无法比对」放行（表非空由 C1 负责）",
+        "pass": (len(overlap) > 0) if cnesa_available else True,
+    }
+    ok = ok and checks["cnesa_overlap"]["pass"]
 
     detail.update({"pass": ok, "regions": regions, "gaps": gaps, "checks": checks})
     return ok, detail

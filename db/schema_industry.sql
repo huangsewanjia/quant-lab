@@ -496,9 +496,9 @@ SELECT * FROM (VALUES
   -- 拼装线 P0（WORK-704）
   ('储能与电力设备','新型储能累计装机规模（功率/能量）','industry_ess_capacity_region','value','部分','WORK-704：CN 2023/2024/2025 年末累计与 2026Q3 累计/新增（国家能源局发布会）；2019-2022 未取到'),
   ('储能与电力设备','美国储能装机与并网队列','industry_ess_capacity_region','value','部分','WORK-704：EIA-860M 2019-2026 年度/季度新增与累计（MW→GW、MWh→GWh），仅大储；并网队列未接'),
-  ('储能与电力设备','欧洲储能装机与应用结构','industry_ess_capacity_region','value','部分','WORK-704：EMMES 各版摘要，2022/2023/2025 新增、2024/2025 累计（EMMES 口径含 UK/NO/CH）'),
+  ('储能与电力设备','欧洲储能装机与应用结构','industry_ess_capacity_region','value','部分','WORK-704：EMMES 各版摘要，2022/2023/2025 新增（2023 分 BtM 7GW=分布式 / FoM 3GW=大储）、2024/2025 累计；EMMES 口径含 UK/NO/CH，不等于 EU27'),
   ('新能源车','汽车与新能源汽车产销量','industry_cv_electrification','value','部分','WORK-704：商用车月度销量 2020-05..2026-10（CAAM）；新能源商用车拆分未取到'),
-  ('新能源车','欧洲新车注册量与动力类型结构','industry_cv_electrification','value','部分','WORK-704：Eurostat 新注册 2019-2024，轻客/中重卡/客车纯电与合计；乘用车未接')
+  ('新能源车','欧洲新车注册量与动力类型结构','industry_cv_electrification','value','部分','WORK-704：Eurostat 新注册 2013-2025，轻客/中重卡/客车纯电与合计（占比算到 2024，合计算到 2024）；乘用车未接')
 ) AS t(catalog_industry, catalog_indicator, table_name, field_name, completeness, note);
 
 -- ---------------------------------------------------------------------------

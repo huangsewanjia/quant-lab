@@ -29,7 +29,9 @@ fi
 cd "$ROOT"
 echo "== 装载 5 个源（同一进程、按期替换）"
 "$PY" -m db.etl.industry load --sources "$SOURCES"
-echo "== 断档台账（幂等）"
+# 断档台账不再自动写：先列出来，人工核对理由后再 gap-ledger --confirm。
+# 自动补台账会把抓取事故写成「上游未披露」，闸就失效了（WORK-704 复审 B3）。
+echo "== 断档清单（只列不写）"
 "$PY" -m db.etl.industry gap-ledger
 echo "== 10 道闸"
 "$PY" -m db.checks.industry all
