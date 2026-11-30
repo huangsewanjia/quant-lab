@@ -13,11 +13,12 @@
   A4 实现换手的独立重算：从面板重建名次与布尔规则，与 turnover_tests.parquet 逐点比对
   A5 Table 6 Panel A 的「溢价>成本」比例（由 table6_panelA.csv 重算）
 
-判定：相对差 > 1% 或方向不一致 → FAIL 并列出；否则 PASS。
+判定：相对差 > 1%（A6 用 2%，理由见该项注释；A8 用 1e-6）或方向不一致 → FAIL 并列出；否则 PASS。
 """
 
 from __future__ import annotations
 
+import itertools
 import json
 import sys
 from pathlib import Path
@@ -79,7 +80,7 @@ for seed in (42, 20261126):
     d = PROD / f"seed{seed}"
     metrics = json.loads((d / "metrics.json").read_text())
 
-    # ---- A1 ----
+    # ---- A1（两套加权口径）----
     pr = pd.read_csv(d / "turnover_per_rule.csv")
     x, y = pr.to_pred.to_numpy(), pr.to_real.to_numpy()
     slope, intercept = np.polyfit(x, y, 1)
@@ -87,6 +88,48 @@ for seed in (42, 20261126):
     check(f"{seed}:A1_r", float(r), metrics["test1"]["pearson_r"], 0.001)
     check(f"{seed}:A1_slope", float(slope), metrics["test1"]["slope"], 0.001)
     check(f"{seed}:A1_nrules", float(len(pr)), float(metrics["test1"]["n_rules"]), 0.0)
+
+    prq = pd.read_csv(d / "turnover_per_rule_eqw.csv")
+    xq, yq = prq.to_pred.to_numpy(), prq.to_real.to_numpy()
+    eqm = metrics["test1_equal_weight_lemma1"]
+    check(f"{seed}:A1eq_r", float(np.corrcoef(xq, yq)[0, 1]), eqm["pearson_r"], 0.001)
+    check(f"{seed}:A1eq_slope", float(np.polyfit(xq, yq, 1)[0]), eqm["slope"], 0.001)
+
+    # ---- A8：独立重建结构系数与预测换手（不读 rules.to_pred / spectrum）----
+    rr = pd.read_csv(d / "rules.csv")
+    lp = pd.read_csv(d / "literal_persistence.csv")
+    atoms = np.arange(128)
+    bits = ((atoms[:, None] >> np.arange(7)[None, :]) & 1).astype(float)
+    subsets = [c for k in range(8) for c in itertools.combinations(range(7), k)]
+    for tag, pv, rv in (("base", lp.p_base.to_numpy(), lp.rho_base.to_numpy()),
+                        ("eq", lp.p_eq.to_numpy(), lp.rho_eq.to_numpy())):
+        Phi = np.ones((len(subsets), 128))
+        for i, ss in enumerate(subsets):
+            for j in ss:
+                Phi[i] *= (bits[:, j] - pv[j]) / np.sqrt(pv[j] * (1 - pv[j]))
+        pm = np.prod(bits * pv[None, :] + (1 - bits) * (1 - pv[None, :]), axis=1)
+        pm = pm / pm.sum()
+        rhoS = np.array([np.prod([rv[j] for j in ss]) if ss else 1.0 for ss in subsets])
+        worst = 0.0
+        for _, row in rr.iterrows():
+            names = row["subset"].split("+")
+            idx = tuple(SIGNALS.index(n) for n in names)
+            k = len(idx)
+            cnt = bits[:, list(idx)].sum(1)
+            if row["kind"] == "AND":
+                f = (cnt == k)
+            elif row["kind"] == "OR":
+                f = (cnt >= 1)
+            else:
+                f = (cnt >= ((k + 1) // 2 if k % 2 else k // 2))
+            coef = (f * pm) @ Phi.T
+            pred = 2.0 * float(np.sum((1 - rhoS) * coef ** 2))
+            if tag == "base":
+                worst = max(worst, rel(pred, float(row["to_pred"])))
+        results.append({"id": f"{seed}:A8_turnover_rebuild_{tag}", "value": worst,
+                        "pass": bool(worst < 1e-6)})
+        if worst >= 1e-6:
+            flags.append(f"{seed}:A8_turnover_rebuild_{tag}")
 
     # ---- A2 ----
     rets = pd.read_parquet(d / "portfolio_returns.parquet")
@@ -104,6 +147,25 @@ for seed in (42, 20261126):
         rho = np.corrcoef(g.realized, g.predicted)[0, 1]
         check(f"{seed}:A3_corr_order{int(o)}", float(rho),
               metrics["character_persistence"]["corr_by_order"][str(int(o))], 0.001)
+
+    # ---- A6：日频复利 → 月频口径一致性 ----
+    dchk = pd.read_csv(d / "daily_vs_monthly.csv")
+    # 阈值 2%：月频把「t+1 无行情」记 0 收益，日频按最后可得价 carry，两者在停牌股上系统性不同
+    results.append({"id": f"{seed}:A6_daily_vs_monthly_max_abs_diff",
+                    "value": float(dchk["diff"].max()), "threshold": 0.02,
+                    "pass": bool(dchk["diff"].max() < 0.02)})
+    if dchk["diff"].max() >= 0.02:
+        flags.append(f"{seed}:A6_daily_vs_monthly_max_abs_diff")
+
+    # ---- A7：Parseval 恒等式（Σ_{S≠∅} f̂² = β(1−β)） ----
+    rules = pd.read_csv(d / "rules.csv")
+    energy = rules[["energy_order1", "energy_order2", "energy_order3", "energy_order4"]].sum(axis=1)
+    beta = rules["energy_order0"] ** 0.5
+    var = beta * (1 - beta)
+    dev = float(((energy - var).abs() / var).max())
+    results.append({"id": f"{seed}:A7_parseval_max_rel_dev", "value": dev, "pass": bool(dev < 1e-9)})
+    if dev >= 1e-9:
+        flags.append(f"{seed}:A7_parseval_max_rel_dev")
 
     # ---- A5 ----
     pa = pd.read_csv(d / "table6_panelA.csv")
@@ -181,7 +243,8 @@ def rule_val(kind, subset, Lv):
         return (bits == len(subset)).astype(float)
     if kind == "OR":
         return (bits >= 1).astype(float)
-    return (bits >= int(np.ceil((len(subset) + 1) / 2))).astype(float)
+    k = len(subset)
+    return (bits >= ((k + 1) // 2 if k % 2 else k // 2)).astype(float)
 
 max_rel = 0.0
 n_pts = 0

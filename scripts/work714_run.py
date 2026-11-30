@@ -27,7 +27,7 @@ SIGNALS = ["SIZE", "BM", "MOM", "STR", "ROE", "VOL", "AG"]
 FIN = {"银行", "证券", "保险", "多元金融", "其他金融业", "保险业"}
 THRESH_PI = np.array([0.2, 0.3, 0.3, 0.2])  # 20/50/80 分位桶的标称概率
 
-TRAIN_START, TRAIN_END = "2006-01-31", "2018-12-31"
+TRAIN_START, TRAIN_END = "2006-02-28", "2018-12-31"
 OOS_START, OOS_END = "2019-01-01", "2025-12-31"
 
 
@@ -86,7 +86,8 @@ def rule_table(kind: str, subset: tuple[int, ...]) -> np.ndarray:
     if kind == "OR":
         return (bits.sum(1) >= 1).astype(float)
     if kind == "MAJ":
-        return (bits.sum(1) >= int(np.ceil((len(subset) + 1) / 2))).astype(float)
+        k = len(subset)
+        return (bits.sum(1) >= (k + 1) // 2 if k % 2 else bits.sum(1) >= k // 2).astype(float)
     raise ValueError(kind)
 
 
@@ -163,7 +164,7 @@ def compute_signals(m: dict) -> dict:
     return sig
 
 
-def universe_mask(m: dict, sig: dict, jitter: float) -> np.ndarray:
+def universe_mask(m: dict, sig: dict) -> np.ndarray:
     T, N = m["close_qfq"].shape
     months = m["months"]
     base = np.isfinite(m["close_qfq"]) & (m["is_st"] == 0) & (m["suspended"] == 0) & (m["limit_hit"] == 0)
@@ -199,7 +200,7 @@ def main(seed: int):
     months = pd.DatetimeIndex(m["months"])
     T, N = m["close_qfq"].shape
     sig = compute_signals(m)
-    mask = universe_mask(m, sig, 0.0)
+    mask = universe_mask(m, sig)
 
     # 名次（并列 jitter 由 seed 控制）
     jit = {s: sig[s] + rng.normal(0, 1e-12, size=sig[s].shape) for s in SIGNALS}
@@ -253,44 +254,50 @@ def main(seed: int):
     tr_m = tr_m[tr_m < T - 1]
     oos_m = oos_m[oos_m < T - 1]
 
-    # p_j / rho_j（训练段冻结）
-    p = np.array([np.nansum(WEQ[tr_m][valid_lit[tr_m]] * ((L[tr_m][valid_lit[tr_m]] >> j) & 1))
-                  for j in range(7)])
-    p = p / np.nansum(WEQ[tr_m][valid_lit[tr_m]])
-    flips, weights = [], []
-    for t in tr_m:
-        both = valid_lit[t] & valid_lit[t + 1]
-        if both.sum() == 0:
-            continue
-        for j in range(7):
-            xt = (L[t, both] >> j) & 1
-            xt1 = (L[t + 1, both] >> j) & 1
-            flips.append(np.sum(WEQ[t, both] * (xt != xt1)))
-            weights.append(np.sum(WEQ[t, both]))
-    rho = 1.0 - 2.0 * (np.array(flips).reshape(-1, 7) / np.array(weights).reshape(-1, 7)).mean(0)
-    rho = np.clip(rho, -0.99, 0.999)
+    # ---------- p_j / rho_j（训练段冻结）：两套加权口径并列 ----------
+    # 预注册 §5.1 字面：「ρ_j …（训练段、基础权重加权）」「p_j = Σ_i ω_i x_{j,i}」
+    # 同一段又写「等权腿」（论文 Lemma 1 要求等权）。两条互相冲突，故两套都算、都报，
+    # 主判词用预注册字面口径（基础权重），另一套作并列披露。见报告 §7 D9。
+    def estimate_params(wmat):
+        pj = np.array([np.nansum(wmat[tr_m][valid_lit[tr_m]] * ((L[tr_m][valid_lit[tr_m]] >> j) & 1))
+                       for j in range(7)])
+        pj = pj / np.nansum(wmat[tr_m][valid_lit[tr_m]])
+        flips, wsum = [], []
+        for t in tr_m:
+            both = valid_lit[t] & valid_lit[t + 1]
+            if both.sum() == 0:
+                continue
+            for j in range(7):
+                xt = (L[t, both] >> j) & 1
+                xt1 = (L[t + 1, both] >> j) & 1
+                flips.append(np.sum(wmat[t, both] * (xt != xt1)))
+                wsum.append(np.sum(wmat[t, both]))
+        rj = 1.0 - 2.0 * (np.array(flips).reshape(-1, 7) / np.array(wsum).reshape(-1, 7)).mean(0)
+        return pj, np.clip(rj, -0.99, 0.999)
 
+    p, rho = estimate_params(W)          # 主：基础权重（capped VW），预注册字面
+    p_eq, rho_eq = estimate_params(WEQ)  # 并列：等权（Lemma 1 自洽口径）
 
     sets = [s for k in range(8) for s in itertools.combinations(range(7), k)]
-    rho_S = np.array([np.prod([rho[j] for j in s]) if s else 1.0 for s in sets])
+
+    def rho_of(rj):
+        return np.array([np.prod([rj[j] for j in s]) if s else 1.0 for s in sets])
 
     lit_persist = pd.DataFrame({
-        "signal": SIGNALS, "p": p, "rho": rho,
+        "signal": SIGNALS, "p_base": p, "rho_base": rho, "p_eq": p_eq, "rho_eq": rho_eq,
         "paper_median_rho": [0.95, 0.92, 0.73, -0.02, 0.96, 0.48, 0.93],
     })
     lit_persist.to_csv(outdir / "literal_persistence.csv", index=False)
+    lit_persist.to_csv(PROD / "literal_persistence.csv", index=False)
 
     # 原子聚合：mass[c], ret[c]
     Chi, sets_all = chi_matrix(p)
-    Phi, _ = phi_matrix(p)
     atoms = np.arange(128)
-    # 独立乘积测度 ⊗Bern(p_j)（论文 §4.1：系数是产品测度下的期望，不是数据权重下的经验期望）
     bits_all = ((atoms[:, None] >> np.arange(7)[None, :]) & 1).astype(float)
-    prod_meas = np.prod(bits_all * p[None, :] + (1 - bits_all) * (1 - p[None, :]), axis=1)
-    prod_meas = prod_meas / prod_meas.sum()
-    # 结构系数：f̂_p(S) = E_{⊗p}[f φ_S]，与数据无关（论文：系数只依赖规则）
-    def structural_coef(Fmat):
-        return (Fmat * prod_meas[None, :]) @ Phi.T
+
+    def product_measure(pj):
+        pm = np.prod(bits_all * pj[None, :] + (1 - bits_all) * (1 - pj[None, :]), axis=1)
+        return pm / pm.sum()
 
     def atom_stats(t):
         idx = np.where(valid_lit[t])[0]
@@ -310,47 +317,80 @@ def main(seed: int):
     F = np.array([r["table"] for r in rules])  # n_rules × 128
 
     # ---------- 主检验量 1：换手预测 vs 实现 ----------
-    rows = []
+    # 实现换手与加权口径无关：严格等权、只统计两期都在池内的股票（论文 Lemma 1）
+    real_rows = []
     zero_ret_total = 0
-    coef_struct = structural_coef(F)                 # 结构系数：与月份无关
-    to_pred_const = 2.0 * (coef_struct ** 2) @ (1.0 - rho_S)
     for t in oos_m:
         mass, rbar, idx, zr = atom_stats(t)
         zero_ret_total += zr
-        to_pred = to_pred_const                      # 事前可算：结构系数 × 冻结持续度
-        beta = mass @ F.T                            # coverage（基础权重）
-        # 实现换手：两个形成日都在各自池内的股票
         both = valid_lit[t] & valid_lit[t + 1]
         if both.sum() < 10:
             continue
         ft = F[:, L[t, both].astype(int)]
         ft1 = F[:, L[t + 1, both].astype(int)]
-        to_real = (ft != ft1).mean(1)
-        # 单边腿换手
         prev_one = (ft == 1).mean(1)
         exits = ((ft == 1) & (ft1 == 0)).mean(1)
-        tau_real = np.where(prev_one > 0, exits / prev_one, np.nan)
-        rows.append(pd.DataFrame({
+        real_rows.append(pd.DataFrame({
             "month": months[t], "rule": np.arange(len(rules)),
-            "kind": [r["kind"] for r in rules],
-            "k": [r["k"] for r in rules],
-            "subset": ["+".join(SIGNALS[j] for j in r["subset"]) for r in rules],
-            "to_pred": to_pred, "to_real": to_real,
-            "coverage": beta, "tau_real": tau_real,
+            "to_real": (ft != ft1).mean(1),
+            "coverage": mass @ F.T,
+            "tau_real": np.where(prev_one > 0, exits / prev_one, np.nan),
         }))
-    todf = pd.concat(rows, ignore_index=True)
-    todf.to_parquet(outdir / "turnover_tests.parquet", index=False)
+    real_df = pd.concat(real_rows, ignore_index=True)
 
-    per_rule = todf.groupby(["rule", "kind", "k", "subset"], as_index=False).agg(
-        to_pred=("to_pred", "mean"), to_real=("to_real", "mean"),
-        tau_real=("tau_real", "mean"), coverage=("coverage", "mean"))
-    x, y = per_rule.to_pred.to_numpy(), per_rule.to_real.to_numpy()
-    slope, intercept = np.polyfit(x, y, 1)
-    r_pearson = float(np.corrcoef(x, y)[0, 1])
-    xa, ya = todf.to_pred.to_numpy(), todf.to_real.to_numpy()
-    slope_all = float(np.polyfit(xa, ya, 1)[0])
-    r_all = float(np.corrcoef(xa, ya)[0, 1])
+    meta_cols = pd.DataFrame({
+        "rule": np.arange(len(rules)),
+        "kind": [r["kind"] for r in rules],
+        "k": [r["k"] for r in rules],
+        "subset": ["+".join(SIGNALS[j] for j in r["subset"]) for r in rules],
+    })
+
+    def turnover_variant(pj, rj):
+        Phi, _ = phi_matrix(pj)
+        pm = product_measure(pj)
+        coef = (F * pm[None, :]) @ Phi.T                  # 结构系数 f̂_p(S)（论文式 4）
+        to_pred = 2.0 * (coef ** 2) @ (1.0 - rho_of(rj))
+        df = real_df.merge(meta_cols, on="rule")
+        df["to_pred"] = to_pred[df["rule"].to_numpy()]
+        per = df.groupby(["rule", "kind", "k", "subset"], as_index=False).agg(
+            to_pred=("to_pred", "mean"), to_real=("to_real", "mean"),
+            tau_real=("tau_real", "mean"), coverage=("coverage", "mean"))
+        x, y = per.to_pred.to_numpy(), per.to_real.to_numpy()
+        sl, ic = np.polyfit(x, y, 1)
+        rr = float(np.corrcoef(x, y)[0, 1])
+        return df, per, coef, {"pearson_r": rr, "slope": float(sl), "intercept": float(ic),
+                               "n_rules": int(len(per)),
+                               "pass": bool(rr >= 0.95 and 0.85 <= sl <= 1.15 and len(per) >= 30)}
+
+    todf, per_rule, coef_struct, stats_main = turnover_variant(p, rho)
+    _, per_eq, coef_eq, stats_eq = turnover_variant(p_eq, rho_eq)
+    todf.to_parquet(outdir / "turnover_tests.parquet", index=False)
     per_rule.to_csv(outdir / "turnover_per_rule.csv", index=False)
+    per_eq.to_csv(outdir / "turnover_per_rule_eqw.csv", index=False)
+
+    # 规则字典 + 交互谱（用主口径的结构系数）
+    to_pred_main = 2.0 * (coef_struct ** 2) @ (1.0 - rho_of(rho))
+    spec_rows, dic_rows = [], []
+    for ri, r in enumerate(rules):
+        for si, st in enumerate(sets):
+            if abs(coef_struct[ri, si]) > 1e-12:
+                spec_rows.append({"rule": ri, "kind": r["kind"], "k": r["k"],
+                                  "rule_subset": "+".join(SIGNALS[j] for j in r["subset"]),
+                                  "order": len(st), "char_subset": "+".join(SIGNALS[j] for j in st),
+                                  "coef": float(coef_struct[ri, si])})
+        energy = {d: float(np.sum(coef_struct[ri, [len(st) == d for st in sets]] ** 2)) for d in range(5)}
+        dic_rows.append({"rule": ri, "kind": r["kind"], "k": r["k"],
+                         "subset": "+".join(SIGNALS[j] for j in r["subset"]),
+                         "interaction_share": 1 - energy[1] / max(sum(energy[d] for d in range(1, 5)), 1e-12),
+                         **{f"energy_order{d}": energy[d] for d in range(5)},
+                         "to_pred": float(to_pred_main[ri])})
+    pd.DataFrame(dic_rows).to_csv(outdir / "rules.csv", index=False)
+    spec = pd.DataFrame(spec_rows)
+    spec.to_csv(outdir / "spectrum.csv", index=False)
+    spec.to_parquet(outdir / "spectrum.parquet", index=False)
+    spec.to_parquet(PROD / "spectrum.parquet", index=False)
+
+    r_pearson, slope, intercept = stats_main["pearson_r"], stats_main["slope"], stats_main["intercept"]
 
     # ---------- 角色持续度（并列） ----------
     char_sets = [s for k in range(1, 4) for s in itertools.combinations(range(7), k)]
@@ -370,11 +410,13 @@ def main(seed: int):
             den += np.sum(WEQ[t, both])
         persist.append({"order": len(s), "subset": "+".join(SIGNALS[j] for j in s),
                         "realized": num / den if den else np.nan,
-                        "predicted": float(np.prod([rho[j] for j in s]))})
+                        "predicted": float(np.prod([rho[j] for j in s])),
+                        "predicted_eqw": float(np.prod([rho_eq[j] for j in s]))})
     pers = pd.DataFrame(persist)
     pers.to_csv(outdir / "character_persistence.csv", index=False)
     pers_corr = {int(o): float(np.corrcoef(g.realized, g.predicted)[0, 1]) for o, g in pers.groupby("order")}
     pers_mad = {int(o): float((g.realized - g.predicted).abs().mean()) for o, g in pers.groupby("order")}
+    pers_corr_eqw = {int(o): float(np.corrcoef(g.realized, g.predicted_eqw)[0, 1]) for o, g in pers.groupby("order")}
 
     # ---------- 角色收益 ----------
     cidx = subset_index(sets)
@@ -420,7 +462,6 @@ def main(seed: int):
         K = X.shape[1]
         Xtr = X[tr]
         lam_grid = np.array([1e-6, 1e-5, 1e-4, 1e-3, 1e-2, 1e-1, 1.0, 10.0])
-        trc = np.cumsum(np.ones(len(tr)), dtype=int) - 1
         off = seed % 5
         folds = (np.arange(len(tr)) + off) * 5 // len(tr)
         best = (None, -np.inf)
@@ -460,9 +501,11 @@ def main(seed: int):
 
     pd.DataFrame(wrows).to_csv(outdir / "ridge_weights.csv", index=False)
     # ---------- 组合：个股权重 → 多头腿 + 指数对冲 ----------
-    def portfolio_series(sel_idx, w):
+    wsave = []
+
+    def portfolio_series(sel_idx, w, pname="na"):
         recs = []
-        prev_long = None
+        prev_long, prev_rv, prev_rl = None, None, None
         ChiSel = Chi[sel_idx]
         for t in oos_m:
             mass, rbar, idx, _ = atom_stats(t)
@@ -482,10 +525,16 @@ def main(seed: int):
             if prev_long is None:
                 to = 0.5 * np.abs(wl).sum()
             else:
-                drift = prev_long * (1 + rv) / (1 + r_long)
+                # 漂移：上一期权重按「上一期已实现收益」漂到本期（不得用本期未来收益）
+                drift = prev_long * (1 + prev_rv) / (1 + prev_rl)
                 to = 0.5 * np.abs(wl - drift).sum()
+            prev_rv, prev_rl = rv, r_long
             recs.append({"month": months[t], "r_long": r_long, "turnover": float(to),
                          "n_long": int((wl > 0).sum()), "gross": float(gross)})
+            nz = np.where(wl > 0)[0]
+            for i in nz:
+                wsave.append({"portfolio": pname, "month": months[t], "ts_code": m["codes"][i],
+                              "weight": float(wl[i])})
             prev_long = wl
         df = pd.DataFrame(recs)
         df["month_next"] = months[oos_m + 1]
@@ -497,8 +546,9 @@ def main(seed: int):
     pr = {}
     for name, (sel, w) in port.items():
         sel_idx = [cidx[s] for s, keep in zip(char_sets, sel) if keep]
-        pr[name] = portfolio_series(sel_idx, w)
+        pr[name] = portfolio_series(sel_idx, w, name)
 
+    pd.DataFrame(wsave).to_parquet(outdir / "long_weights.parquet", index=False)
     # ---------- Sharpe 与 Δ ----------
     res = {}
     for name, df in pr.items():
@@ -636,6 +686,23 @@ def main(seed: int):
     oos_ret_df["r_mkt"] = idxret[oos_m + 1][:, 0]
     oos_ret_df.to_parquet(outdir / "portfolio_returns.parquet", index=False)
 
+    boot_port = {}
+    for name in ("le1", "le2", "le3"):
+        rr = res[(name, 10, "000300.SH")]
+        bl = []
+        for _ in range(200):
+            starts = rngb.integers(0, len(rr), size=int(np.ceil(len(rr) / 6)))
+            idxb = np.concatenate([(np.arange(st, st + 6) % len(rr)) for st in starts])[:len(rr)]
+            bl.append(sharpe(rr[idxb]))
+        boot_port[name] = [float(np.percentile(bl, 2.5)), float(np.percentile(bl, 97.5))]
+
+    uni_y = uni_counts.copy()
+    uni_y["year"] = pd.to_datetime(uni_y.month).dt.year
+    st_year = {int(y): {"mean_n_st": float(g.n_st.mean()), "max_n_st": int(g.n_st.max())}
+               for y, g in uni_y[uni_y.year <= 2025].groupby("year")}
+    oos_univ = uni_counts.iloc[oos_m]
+    zero_share = zero_ret_total / float(oos_univ.n_universe.sum())
+
     metrics = {
         "seed": seed,
         "timing": {
@@ -644,15 +711,17 @@ def main(seed: int):
             "oos_months": int(len(oos_m)),
             "zero_return_stock_months_oos": int(zero_ret_total),
         },
-        "literal_persistence": {"p": p.round(6).tolist(), "rho": rho.round(6).tolist()},
-        "test1": {
-            "n_rules": int(len(per_rule)),
-            "pearson_r": r_pearson, "slope": float(slope), "intercept": float(intercept),
-            "pearson_r_pooled": r_all, "slope_pooled": slope_all,
+        "literal_persistence": {"p": p.round(6).tolist(), "rho": rho.round(6).tolist(),
+                                "p_eq": p_eq.round(6).tolist(), "rho_eq": rho_eq.round(6).tolist()},
+        "test1": stats_main,
+        "test1_equal_weight_lemma1": stats_eq,
+        "test1_note": {
+            "primary": "基础权重（capped VW）估计 p_j/ρ_j —— 预注册 §5.1 字面口径",
+            "secondary": "等权估计 p_j/ρ_j —— 预注册同段「等权腿」与论文 Lemma 1 自洽口径",
             "n_rule_months": int(len(todf)),
-            "pass": bool(r_pearson >= 0.95 and 0.85 <= slope <= 1.15 and len(per_rule) >= 30),
         },
-        "character_persistence": {"corr_by_order": pers_corr, "mad_by_order": pers_mad},
+        "character_persistence": {"corr_by_order": pers_corr, "mad_by_order": pers_mad,
+                                  "corr_by_order_eqw": pers_corr_eqw},
         "test2": {
             "ridge_lambda": lambdas,
             "sr_net": {f"{k[0]}|{k[1]}|{k[2]}": v for k, v in
@@ -663,6 +732,7 @@ def main(seed: int):
             "test2_pass": bool(delta > 0 and abs(t_nw) > 1.96),
             "sr_ls_diagnostic": {k: sharpe(v) for k, v in ls.items()},
             "bootstrap_delta_ci95": [float(np.percentile(boots, 2.5)), float(np.percentile(boots, 97.5))],
+            "bootstrap_sr_ci95": boot_port,
             "scenarios": scen,
             "long_leg": {"mean_n_long": float(pr["le2"].n_long.mean()),
                          "mean_turnover_le1": float(pr["le1"].turnover.mean()),
@@ -674,12 +744,23 @@ def main(seed: int):
         "panelA_share_12p5bp": {int(o): float(g.premium_gt_cost_12p5.mean()) for o, g in pa.groupby("order")},
         "panelA_counts": {int(o): int(len(g)) for o, g in pa.groupby("order")},
         "turnover_mean": {name: float(df.turnover.mean()) for name, df in pr.items()},
+        "st_by_year": st_year,
+        "zero_return_share_oos": float(zero_share),
         "ridge_weight_share_by_order": {
             name: {int(o): float(g.weight.abs().sum() / np.abs(port[name][1]).sum())
                    for o, g in pd.DataFrame(wrows).query("portfolio == @name").groupby("order")}
             for name, ww in port.items()},
     }
     (outdir / "metrics.json").write_text(json.dumps(metrics, ensure_ascii=False, indent=2))
+    top = EXP / "metrics.json"
+    prev = json.loads(top.read_text()) if top.exists() else {}
+    prev[f"seed{seed}"] = {"test1": metrics["test1"], "test1_equal_weight_lemma1": metrics["test1_equal_weight_lemma1"],
+                           "test2": {k: metrics["test2"][k] for k in
+                                     ("delta_sr_le2_minus_le1_10bp_csi300", "nw_t_diff", "test2_pass")},
+                           "panelA_share_premium_gt_cost": metrics["panelA_share_premium_gt_cost"],
+                           "timing": metrics["timing"]}
+    prev["snapshot_sha256"] = json.loads((EXP / "snapshot_manifest.json").read_text())["files"][0]["sha256"]
+    top.write_text(json.dumps(prev, ensure_ascii=False, indent=2))
     print(json.dumps(metrics, ensure_ascii=False, indent=2)[:4000])
 
 

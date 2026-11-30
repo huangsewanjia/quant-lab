@@ -36,7 +36,7 @@ def sha256(path: Path) -> str:
 
 
 con = duckdb.connect(DB, read_only=True)
-con.execute("PRAGMA threads=8")
+con.execute("PRAGMA threads=1")   # 扫描顺序确定化：面板必须可复现
 
 # ---- 1. 月末交易日 ---------------------------------------------------------
 me = con.execute(
@@ -123,9 +123,15 @@ roe = con.execute(
     """
     select k.ts_code, k.d, f.roe, f.ann_date
     from keys_df k
-    asof join (select ts_code, ann_date, roe from fina_indicator
-               where roe is not null and ann_date is not null
-               order by ts_code, ann_date) f
+    asof join (
+      select ts_code, ann_date, roe from (
+        select ts_code, ann_date, roe,
+               row_number() over (partition by ts_code, ann_date
+                                  order by end_date desc, dup_seq desc) as rn
+        from fina_indicator where roe is not null and ann_date is not null
+      ) where rn = 1
+      order by ts_code, ann_date
+    ) f
       on k.ts_code = f.ts_code and k.d >= f.ann_date
     """
 ).df()
@@ -134,10 +140,13 @@ print(f"roe as-of rows: {len(roe):,}")
 # ---- 9. 总资产与 AG（按 ann_date 生效；同报告期取首次公告） ----------------
 bs = con.execute(
     """
-    select ts_code, end_date, min(ann_date) as ann_date, arg_max(total_assets, ann_date) as total_assets
-    from balancesheet
-    where report_type=1 and total_assets is not null and ann_date is not null
-    group by 1,2
+    select ts_code, end_date, ann_date, total_assets from (
+      select ts_code, end_date, ann_date, total_assets,
+             row_number() over (partition by ts_code, end_date
+                                order by update_flag asc, dup_seq asc, ann_date asc) as rn
+      from balancesheet
+      where report_type=1 and total_assets is not null and ann_date is not null
+    ) where rn = 1
     """
 ).df()
 bs["end_date"] = pd.to_datetime(bs["end_date"])
@@ -149,7 +158,13 @@ assets = con.execute(
     """
     select k.ts_code, k.d, b.end_date, b.total_assets, b.ann_date
     from keys_df k
-    asof join (select ts_code, ann_date, end_date, total_assets from bs_df order by ts_code, ann_date) b
+    asof join (
+      select ts_code, ann_date, end_date, total_assets from (
+        select *, row_number() over (partition by ts_code, ann_date order by end_date desc) as rn2
+        from bs_df
+      ) where rn2 = 1
+      order by ts_code, ann_date
+    ) b
       on k.ts_code = b.ts_code and k.d >= b.ann_date
     """
 ).df()
