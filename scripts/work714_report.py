@@ -353,11 +353,13 @@ ST {int(uni.n_st.sum()):,} 个股票月剔除</td></tr>
 ΔSR 的水平随对冲基准变化（沪深300 {m42['test2']['delta_sr_le2_minus_le1_10bp_csi300']:+.3f}；
 基础加权市场 {scen[(scen.cost_bps==10)&(scen.hedge=='base')].delta.iloc[0]:+.3f}），但 t 都过不了 1.96。
 移动块 bootstrap（块长 6 个月、200 次）下 ΔSR 的 95% 区间为
-[{m42['test2']['bootstrap_delta_ci95'][0]:+.3f}, {m42['test2']['bootstrap_delta_ci95'][1]:+.3f}]，含 0。</p>
+[{m42['test2']['bootstrap_delta_ci95'][0]:+.3f}, {m42['test2']['bootstrap_delta_ci95'][1]:+.3f}]，{'不含 0' if m42['test2']['bootstrap_delta_ci95'][0] > 0 else '含 0'}。
+注意两者检验的量不同：bootstrap 抽的是 ΔSR（比值差），NW(1) 检的是月度收益差的均值；本单判词按预注册用后者，
+bootstrap 只作并列。若只看 bootstrap，二阶增量在 5% 水平上为正——这条不改变判词，但要在引用时说清楚。</p>
 <p>各组合净 Sharpe 的 95% bootstrap 区间（200 次、块长 6 个月）：≤1 [{m42['test2']['bootstrap_sr_ci95']['le1'][0]:.2f}, {m42['test2']['bootstrap_sr_ci95']['le1'][1]:.2f}]，
 ≤2 [{m42['test2']['bootstrap_sr_ci95']['le2'][0]:.2f}, {m42['test2']['bootstrap_sr_ci95']['le2'][1]:.2f}]，
 ≤3 [{m42['test2']['bootstrap_sr_ci95']['le3'][0]:.2f}, {m42['test2']['bootstrap_sr_ci95']['le3'][1]:.2f}]。
-三个区间大幅重叠，这与 ΔSR 不显著一致。</p>
+三个区间大幅重叠，与 ΔSR 的 NW(1) t 不过阈值一致。</p>
 <p>ridge 权重的绝对值和按阶拆分：≤2 组合里二阶角色占
 {m42['ridge_weight_share_by_order']['le2'].get('2', 0)*100:.0f}%，一阶占
 {m42['ridge_weight_share_by_order']['le2'].get('1', 0)*100:.0f}% —— 增量检验确实由二阶谱主导，不是一阶的复制。</p>
@@ -410,8 +412,8 @@ A 股在 10 bp 下二阶占比远高于原文；把成本提到 20 bp 后量级�
 两种都不是数据能决定的，属预注册文本缺陷。持续度若改用全样本估计（允许未来信息），r 会再升一点，
 但那已不是「事前可算」的检验。</li>
 <li><b>增量那条翻案</b>：ΔSR 的 95% bootstrap 区间为
-[{m42['test2']['bootstrap_delta_ci95'][0]:+.3f}, {m42['test2']['bootstrap_delta_ci95'][1]:+.3f}]，
-上界 {m42['test2']['bootstrap_delta_ci95'][1]:+.3f}。若换到基础加权市场对冲，ΔSR 达
+[{m42['test2']['bootstrap_delta_ci95'][0]:+.3f}, {m42['test2']['bootstrap_delta_ci95'][1]:+.3f}]（{'不含 0' if m42['test2']['bootstrap_delta_ci95'][0] > 0 else '含 0'}），
+上界 {m42['test2']['bootstrap_delta_ci95'][1]:+.3f}；而预注册的 NW(1) t 只有 {m42['test2']['nw_t_diff']:.2f}。若换到基础加权市场对冲，ΔSR 达
 {scen[(scen.cost_bps==10)&(scen.hedge=='base')].delta.iloc[0]:+.3f}（t 仍为 {m42['test2']['nw_t_diff']:.2f}）——
 说明 A 股的二阶增量更像「相对市值对冲基准的超额」，而不是「相对沪深300 的超额」。要把这条判成「进」，需要
 （a）更长的样本外（本单只有 84 个月）、或（b）可实现的融券/对冲工具把指数基差消掉。</li>
