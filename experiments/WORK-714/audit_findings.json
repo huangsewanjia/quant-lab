@@ -62,7 +62,7 @@
     },
     {
       "id": "42:A8_turnover_rebuild_eq",
-      "value": 0.0,
+      "value": 1.2098860477900852e-15,
       "pass": true
     },
     {
@@ -95,22 +95,43 @@
     },
     {
       "id": "42:A3_corr_order1",
-      "recomputed": 0.9991620640458898,
-      "reported": 0.9991620640458898,
+      "recomputed": 0.9985308930280224,
+      "reported": 0.9985308930280224,
+      "rel_diff": 0.0,
+      "pass": true
+    },
+    {
+      "id": "42:A3eq_corr_order1",
+      "recomputed": 0.9990101290738412,
+      "reported": 0.9990101290738412,
       "rel_diff": 0.0,
       "pass": true
     },
     {
       "id": "42:A3_corr_order2",
-      "recomputed": 0.998848068215555,
-      "reported": 0.998848068215555,
+      "recomputed": 0.9979276569352392,
+      "reported": 0.9979276569352392,
+      "rel_diff": 0.0,
+      "pass": true
+    },
+    {
+      "id": "42:A3eq_corr_order2",
+      "recomputed": 0.9985271304464537,
+      "reported": 0.9985271304464537,
       "rel_diff": 0.0,
       "pass": true
     },
     {
       "id": "42:A3_corr_order3",
-      "recomputed": 0.9986852945126425,
-      "reported": 0.9986852945126425,
+      "recomputed": 0.997213794143083,
+      "reported": 0.997213794143083,
+      "rel_diff": 0.0,
+      "pass": true
+    },
+    {
+      "id": "42:A3eq_corr_order3",
+      "recomputed": 0.998038221352526,
+      "reported": 0.998038221352526,
       "rel_diff": 0.0,
       "pass": true
     },
@@ -188,7 +209,7 @@
     },
     {
       "id": "20261126:A8_turnover_rebuild_eq",
-      "value": 0.0,
+      "value": 1.2098860477900852e-15,
       "pass": true
     },
     {
@@ -221,22 +242,43 @@
     },
     {
       "id": "20261126:A3_corr_order1",
-      "recomputed": 0.999162326395191,
-      "reported": 0.999162326395191,
+      "recomputed": 0.9985311144916943,
+      "reported": 0.9985311144916943,
+      "rel_diff": 0.0,
+      "pass": true
+    },
+    {
+      "id": "20261126:A3eq_corr_order1",
+      "recomputed": 0.9990108260103175,
+      "reported": 0.9990108260103175,
       "rel_diff": 0.0,
       "pass": true
     },
     {
       "id": "20261126:A3_corr_order2",
-      "recomputed": 0.998848874592723,
-      "reported": 0.998848874592723,
+      "recomputed": 0.9979292779990335,
+      "reported": 0.9979292779990335,
+      "rel_diff": 0.0,
+      "pass": true
+    },
+    {
+      "id": "20261126:A3eq_corr_order2",
+      "recomputed": 0.9985285642969578,
+      "reported": 0.9985285642969578,
       "rel_diff": 0.0,
       "pass": true
     },
     {
       "id": "20261126:A3_corr_order3",
-      "recomputed": 0.9986867738531677,
-      "reported": 0.9986867738531677,
+      "recomputed": 0.9972176568009148,
+      "reported": 0.9972176568009148,
+      "rel_diff": 0.0,
+      "pass": true
+    },
+    {
+      "id": "20261126:A3eq_corr_order3",
+      "recomputed": 0.9980407303981378,
+      "reported": 0.9980407303981378,
       "rel_diff": 0.0,
       "pass": true
     },
@@ -281,5 +323,5 @@
   ],
   "flags": [],
   "verdict": "PASS",
-  "n_checks": 39
+  "n_checks": 45
 }
