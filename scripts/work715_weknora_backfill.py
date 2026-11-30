@@ -12,6 +12,7 @@
 只写 tags / custom_metadata，不改正文、不删文档、不建库。
 """
 import argparse
+import glob
 import hashlib
 import json
 import os
@@ -33,6 +34,9 @@ KBS = {
 TOPICS = ["储能", "新能源电池", "新能源车", "锂矿", "综合"]
 ORG_TYPES = ["境内券商", "境外投行", "咨询机构", "协会与研究机构", "其他"]
 LEVELS = ["L1_public", "L2_industry", "L3_broker", "L4_restricted"]
+REQUIRED_FIELDS = ["report_id", "source", "source_url", "org_name", "org_type",
+                   "publish_date", "pages", "fetched_at", "citation_level", "topic",
+                   "report_meta_key"]
 COLOR = {"org": "#2563eb", "topic": "#16a34a", "level": "#dc2626", "year": "#6b7280"}
 
 ORG_TYPE_MAP = {
@@ -136,12 +140,57 @@ def norm_org(s):
     return norm_title(s)
 
 
-def build_plan(items, meta_idx):
+def load_fetched_at():
+    """从原始层取 fetched_at：fxbaogao/dfcfw 按 report_id，t3 按 source_url。"""
+    by_id, by_url = {}, {}
+    for f in glob.glob("/srv/share/quantdb/raw/reports_fulltext/fxbaogao/*/*.meta.json"):
+        try:
+            d = json.load(open(f))
+        except Exception:
+            continue
+        if d.get("report_id") and d.get("fetched_at"):
+            by_id[str(d["report_id"])] = d["fetched_at"]
+    for f in glob.glob("/srv/share/quantdb/raw/reports_fulltext/fxbaogao/*/*.download.json"):
+        try:
+            d = json.load(open(f))
+        except Exception:
+            continue
+        if d.get("report_id") and d.get("fetched_at"):
+            by_id.setdefault(str(d["report_id"]), d["fetched_at"])
+    for f in glob.glob("/srv/share/quantdb/raw/reports_fulltext/dfcfw/*/*.json"):
+        try:
+            d = json.load(open(f))
+        except Exception:
+            continue
+        rid = d.get("info_code") or os.path.basename(f)[:-5]
+        if d.get("fetched_at"):
+            by_id[str(rid)] = d["fetched_at"]
+    for f in glob.glob("/srv/share/quantdb/raw/reports_fulltext/t3_whitepapers/*/*.pdf.json"):
+        try:
+            d = json.load(open(f))
+        except Exception:
+            continue
+        if d.get("page_url") and d.get("fetched_at"):
+            by_url[d["page_url"]] = d["fetched_at"]
+    return by_id, by_url
+
+
+def build_plan(items, meta_idx, fetched=None):
+    by_id, by_url = fetched or ({}, {})
     plan = []
     for x in items:
         content = (x.get("metadata") or {}).get("content") or ""
         h = parse_header(content)
         topic = x["_kb"]
+        cur = x.get("custom_metadata") or {}
+        # 正文清洗后首部四行块已被移除：已有 10 字段直接用现值，只补 fetched_at
+        if sum(1 for k in REQUIRED_FIELDS if k in cur) >= 10:
+            md = {k: cur.get(k) for k in REQUIRED_FIELDS}
+            md["fetched_at"] = by_id.get(str(md.get("report_id"))) or by_url.get(md.get("source_url"))
+            tags = [t["name"] for t in (x.get("tags") or [])]
+            plan.append({"kb": topic, "id": x["id"], "title": x["title"],
+                         "tags": tags, "metadata": md, "parse_ok": True})
+            continue
         org_type = ORG_TYPE_MAP.get(h["org_name"])
         if org_type is None and h["org_name"] and "证券" in h["org_name"]:
             org_type = "境内券商"
@@ -172,6 +221,7 @@ def build_plan(items, meta_idx):
             "org_type": org_type,
             "publish_date": h["publish_date"],
             "pages": h["pages"],
+            "fetched_at": by_id.get(str(h["report_id"])) or by_url.get(h["source_url"]),
             "citation_level": h["citation_level"],
             "topic": topic,
             "report_meta_key": key,
@@ -203,7 +253,7 @@ def ensure_tags(kb_id, names):
 
 def cmd_plan(args):
     items = load_items()
-    plan = build_plan(items, load_meta_index())
+    plan = build_plan(items, load_meta_index(), load_fetched_at())
     json.dump(plan, open(args.out, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     print("docs", len(plan), "parse_ok", sum(p["parse_ok"] for p in plan))
     print("tags/doc", Counter(len(p["tags"]) for p in plan))
@@ -211,6 +261,7 @@ def cmd_plan(args):
     print("level", Counter(p["metadata"]["citation_level"] for p in plan))
     print("year", Counter((p["metadata"]["publish_date"] or "")[:4] or None for p in plan))
     print("meta_key_hit", sum(1 for p in plan if p["metadata"]["report_meta_key"]))
+    print("fetched_at_hit", sum(1 for p in plan if p["metadata"].get("fetched_at")))
     for kb in KBS:
         sub = [p for p in plan if p["kb"] == kb]
         print(kb, "docs", len(sub), "meta_key", sum(1 for p in sub if p["metadata"]["report_meta_key"]))
@@ -241,21 +292,47 @@ def cmd_tags(args):
 def cmd_meta(args):
     plan = json.load(open(args.plan, encoding="utf-8"))
     ok = fail = 0
+    inline_ok = inline_bad = 0
+    summaries = Counter()
     errors = []
+    failed_path = os.path.join(os.getcwd(), "failed_meta.jsonl")
     t0 = time.time()
     for i, p in enumerate(plan):
         st, b = wk.call("PUT", f"/knowledge/{p['id']}", {"custom_metadata": p["metadata"]},
                         timeout=60, retries=3)
         if st == 200:
             ok += 1
+            # 写入即回读：tags / 11 字段值必须与计划一致；summary 记录当时状态（异步，不在此处判失败）
+            gs, gb = wk.call("GET", f"/knowledge/{p['id']}")
+            d = (gb.get("data") or {}) if gs == 200 else {}
+            tags = [t["name"] for t in (d.get("tags") or [])]
+            md = d.get("custom_metadata") or {}
+            summary = d.get("summary_status")
+            summaries[summary] += 1
+            bad = []
+            if sorted(tags) != sorted(p["tags"]):
+                bad.append(("tags", sorted(tags), sorted(p["tags"])))
+            for k in REQUIRED_FIELDS:
+                if md.get(k) != p["metadata"].get(k):
+                    bad.append((k, md.get(k), p["metadata"].get(k)))
+            if gs != 200 or bad:
+                inline_bad += 1
+                with open(failed_path, "a", encoding="utf-8") as f:
+                    f.write(json.dumps({"id": p["id"], "http": gs, "bad": bad}, ensure_ascii=False) + "\n")
+            else:
+                inline_ok += 1
         else:
             fail += 1
             if len(errors) < 10:
                 errors.append((p["id"], st, json.dumps(b, ensure_ascii=False)[:160]))
         if (i + 1) % 50 == 0:
-            print(f"  {i+1}/{len(plan)} ok={ok} fail={fail} {time.time()-t0:.0f}s", flush=True)
+            print(f"  {i+1}/{len(plan)} ok={ok} fail={fail} inline_ok={inline_ok} "
+                  f"inline_bad={inline_bad} {time.time()-t0:.0f}s", flush=True)
         time.sleep(args.interval)
-    print(f"meta ok={ok} fail={fail} {time.time()-t0:.0f}s")
+    print(f"meta ok={ok} fail={fail} inline_ok={inline_ok} inline_bad={inline_bad} {time.time()-t0:.0f}s")
+    print("summary_at_write", dict(summaries))
+    if inline_bad:
+        print("INLINE_FAILED ->", failed_path)
     for e in errors:
         print("ERR", e)
 
@@ -279,9 +356,8 @@ def cmd_verify(args):
         rows.append({
             "kb": x["_kb"], "id": x["id"], "title": x["title"],
             "tags": tags, "n_tags": len(tags),
-            "md_keys": sum(1 for k in ("report_id", "source", "source_url", "org_name", "org_type",
-                                       "publish_date", "pages", "citation_level", "topic",
-                                       "report_meta_key") if k in md),
+            "md_keys": sum(1 for k in REQUIRED_FIELDS if k in md),
+            "md_nonnull": sum(1 for k in REQUIRED_FIELDS if md.get(k) not in (None, "")),
             "md": md, "summary_status": x.get("summary_status"),
             "expected_tags": expected_tags,
         })
@@ -289,6 +365,7 @@ def cmd_verify(args):
     print("readback docs", len(rows), "tags_nonnull", sum(1 for r in rows if r["n_tags"]))
     print("tags/doc", Counter(r["n_tags"] for r in rows))
     print("md_keys", Counter(r["md_keys"] for r in rows))
+    print("md_nonnull", Counter(r["md_nonnull"] for r in rows))
     print("summary", Counter(r["summary_status"] for r in rows))
     print("tag_mismatch", len(tag_bad), "md_mismatch", len(md_bad))
     for b in tag_bad[:5]:
@@ -298,7 +375,8 @@ def cmd_verify(args):
     for kb in KBS:
         sub = [r for r in rows if r["kb"] == kb]
         print(kb, "docs", len(sub), "tags", sum(1 for r in sub if r["n_tags"]),
-              "md10", sum(1 for r in sub if r["md_keys"] == 10),
+              "md_keys11", sum(1 for r in sub if r["md_keys"] == 11),
+              "md_nonnull11", sum(1 for r in sub if r["md_nonnull"] == 11),
               "completed", sum(1 for r in sub if r["summary_status"] == "completed"),
               "failed", sum(1 for r in sub if r["summary_status"] == "failed"))
     if tag_bad or md_bad:

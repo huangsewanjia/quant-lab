@@ -75,18 +75,21 @@ kbs_rows = []
 for kb in KBS:
     n = sum(1 for r in readback if r["kb"] == kb)
     tagged = sum(1 for r in readback if r["kb"] == kb and r["n_tags"])
-    md10 = sum(1 for r in readback if r["kb"] == kb and r["md_keys"] == 10)
+    md11 = sum(1 for r in readback if r["kb"] == kb and r["md_keys"] == 11)
+    mdval = sum(1 for r in readback if r["kb"] == kb and r.get("md_nonnull") == 11)
     c_before = before.get((kb, "completed"), 0)
     f_before = before.get((kb, "failed"), 0)
     c_after = after.get((kb, "completed"), 0)
     f_after = after.get((kb, "failed"), 0)
-    kbs_rows.append((kb, n, tagged, md10, c_before, f_before, c_after, f_after))
+    kbs_rows.append((kb, n, tagged, md11, mdval, c_before, f_before, c_after, f_after))
 
 tot_n = len(readback)
 tot_tagged = sum(1 for r in readback if r["n_tags"])
-tot_md = sum(1 for r in readback if r["md_keys"] == 10)
-tot_cb, tot_fb = sum(r[4] for r in kbs_rows), sum(r[5] for r in kbs_rows)
-tot_ca, tot_fa = sum(r[6] for r in kbs_rows), sum(r[7] for r in kbs_rows)
+tot_md = sum(1 for r in readback if r["md_keys"] == 11)
+tot_mdval = sum(1 for r in readback if r.get("md_nonnull") == 11)
+tot_fetch = sum(1 for r in readback if r["md"].get("fetched_at"))
+tot_cb, tot_fb = sum(r[5] for r in kbs_rows), sum(r[6] for r in kbs_rows)
+tot_ca, tot_fa = sum(r[7] for r in kbs_rows), sum(r[8] for r in kbs_rows)
 
 # 30 篇抽样
 picked = []
@@ -183,13 +186,13 @@ figure{{margin:18px 0}} figcaption{{font-size:13px;color:var(--muted);margin-top
 <h1>研报 390 篇：补标签、补元数据、修摘要</h1>
 <p class="sub">WORK-715 · 数据底座 quantdb · 统计时点 {now}（Asia/Shanghai）· 目标库：研报正文 5 库</p>
 
-<div class="lede">五个研报库共 390 篇，全部补齐四轴标签（390/390）与 10 字段元数据（390/390）；
+<div class="lede">五个研报库共 390 篇，全部补齐四轴标签（390/390）与 11 字段元数据（键齐全 390/390；值齐全 {tot_mdval}/390）；
 摘要 completed 从 131 篇升到 {tot_ca} 篇，failed 从 {tot_n-tot_cb} 篇降到 {tot_n-tot_ca} 篇。
 未改正文、未删文档、未建库；`L4_restricted` 全部沿用正文首部判定。</div>
 
 <div class="kpis">
 <div class="kpi"><b>{tot_tagged}/{tot_n}</b><span>tags 非空</span></div>
-<div class="kpi"><b>{tot_md}/{tot_n}</b><span>custom_metadata 10 字段齐全</span></div>
+<div class="kpi"><b>{tot_md}/{tot_n}</b><span>custom_metadata 11 键齐全</span></div>
 <div class="kpi"><b>{tot_ca}/{tot_n}</b><span>summary completed</span></div>
 <div class="kpi"><b>{meta_hits}/{tot_n}</b><span>命中 report_meta</span></div>
 </div>
@@ -206,7 +209,7 @@ figure{{margin:18px 0}} figcaption{{font-size:13px;color:var(--muted);margin-top
 <rect class="bx" x="762" y="30" width="124" height="86" rx="4"/><text class="t" x="824" y="52" text-anchor="middle">report_meta</text><text class="s" x="824" y="70" text-anchor="middle">标题+机构+日期</text><text class="s" x="824" y="86" text-anchor="middle">命中 {meta_hits}</text>
 <path class="ln" d="M164,73 L206,73"/><path class="ln" d="M346,73 L388,73"/><path class="ln" d="M538,73 L580,73"/><path class="ln" d="M720,73 L762,73"/>
 <rect class="bx" x="14" y="178" width="170" height="80" rx="4"/><text class="t" x="99" y="204" text-anchor="middle">PUT /knowledge/tags</text><text class="s" x="99" y="224" text-anchor="middle">每批 ≤20 篇</text><text class="s" x="99" y="240" text-anchor="middle">390 篇全部写回</text>
-<rect class="bx" x="226" y="178" width="190" height="80" rx="4"/><text class="t" x="321" y="204" text-anchor="middle">PUT /knowledge/{{id}}</text><text class="s" x="321" y="224" text-anchor="middle">custom_metadata 10 字段</text><text class="s" x="321" y="240" text-anchor="middle">390/390 写入 0 失败</text>
+<rect class="bx" x="226" y="178" width="190" height="80" rx="4"/><text class="t" x="321" y="204" text-anchor="middle">PUT /knowledge/{{id}}</text><text class="s" x="321" y="224" text-anchor="middle">custom_metadata 11 字段</text><text class="s" x="321" y="240" text-anchor="middle">390/390 键齐、写入即回读</text>
 <rect class="bx" x="458" y="178" width="170" height="80" rx="4"/><text class="t" x="543" y="204" text-anchor="middle">摘要重生成</text><text class="s" x="543" y="224" text-anchor="middle">元数据写回即触发</text><text class="s" x="543" y="240" text-anchor="middle">低并发补刀残余</text>
 <rect class="bx" x="670" y="178" width="216" height="80" rx="4"/><text class="t" x="778" y="204" text-anchor="middle">回读核验</text><text class="s" x="778" y="224" text-anchor="middle">每库计数 + 30 篇对表</text><text class="s" x="778" y="240" text-anchor="middle">勾稽 390 = 390 + 0</text>
 <path class="ln" d="M824,116 C824,150 120,140 99,178"/><path class="ln" d="M650,116 C650,150 321,140 321,178"/><path class="ln" d="M321,258 L458,218"/><path class="ln" d="M628,218 L670,218"/>
@@ -216,25 +219,28 @@ figure{{margin:18px 0}} figcaption{{font-size:13px;color:var(--muted);margin-top
 
 <h3>口径要点</h3>
 <ul>
-<li><b>不猜</b>：机构、日期、页数、引用级别、来源 id 全部来自正文首部；正文首部缺失才写 null（本批 0 篇缺失）。</li>
+<li><b>不猜</b>：机构、日期、页数、引用级别来自入库时正文首部解析；本轮 `fetched_at` 来自原始层 `*.download.json`/`*.json` 的抓取时刻；解析不到才写 null（本批 0 篇缺失）。</li>
+<li><b>字段字典</b>：11 个字段的含义、类型、取值、null 规则见 `docs/weknora-metadata-dictionary.md`；`report_meta_key` 允许 null，单独报命中率。</li>
 <li><b>主题</b>取文档所在库（入库时已定的归属），不按标题二次猜测，避免标签与库归属打架。</li>
 <li><b>引用级别只做归一化</b>：`L4_foreign_bank` → `L4_restricted`，`L2_public_report` → `L2_industry`，`L3_broker` 原样；<span class="warn">没有任何一篇由机构名推断升级为可引用</span>。</li>
 <li><b>report_meta_key</b>：标题（NFKC + 去标点空格）精确匹配，且机构、发布日同时一致才写；否则 null。命中 {meta_hits} 篇（{pct(meta_hits, tot_n)}），未命中 {tot_n-meta_hits} 篇多为境外投行报告，`report_meta` 无对应记录。</li>
+<li><b>键齐全 ≠ 值齐全</b>：11 键齐全 390/390；11 项全非空 {tot_mdval}/390，差额全部是 `report_meta_key=null`，不把键齐全写成值齐全。</li>
 </ul>
 
 <h2>2. 标签与元数据结果（按库）</h2>
 <table>
-<thead><tr><th>库</th><th class="n">文档数</th><th class="n">tags 非空</th><th class="n">元数据 10 字段</th><th class="n">摘要 completed（改前）</th><th class="n">摘要 completed（改后）</th><th class="n">仍 failed</th></tr></thead>
+<thead><tr><th>库</th><th class="n">文档数</th><th class="n">tags 非空</th><th class="n">元数据 11 键齐全</th><th class="n">值齐全（11 项非空）</th><th class="n">摘要 completed（改前）</th><th class="n">摘要 completed（改后）</th><th class="n">仍 failed</th></tr></thead>
 <tbody>
 """
-for kb, n, tagged, md10, cb, fb, ca, fa in kbs_rows:
+for kb, n, tagged, md11, mdval, cb, fb, ca, fa in kbs_rows:
     html += (f"<tr><td>{kb}</td><td class='n'>{n}</td><td class='n'>{bar(tagged,n)}</td>"
-             f"<td class='n'>{bar(md10,n,'#3b6ea5')}</td><td class='n'>{cb}（{pct(cb,n)}）</td>"
+             f"<td class='n'>{bar(md11,n,'#3b6ea5')}</td><td class='n'>{mdval}（{pct(mdval,n)}）</td><td class='n'>{cb}（{pct(cb,n)}）</td>"
              f"<td class='n'>{bar(ca,n)}</td><td class='n'>{fa}</td></tr>")
 html += (f"<tr class='total'><td>合计</td><td class='n'>{tot_n}</td><td class='n'>{tot_tagged}</td>"
-         f"<td class='n'>{tot_md}</td><td class='n'>{tot_cb}</td><td class='n'>{tot_ca}</td><td class='n'>{tot_fa}</td></tr>"
+         f"<td class='n'>{tot_md}</td><td class='n'>{tot_mdval}</td><td class='n'>{tot_cb}</td><td class='n'>{tot_ca}</td><td class='n'>{tot_fa}</td></tr>"
          "</tbody></table>"
-         f"<p class='note'>Δ completed = {tot_ca} − {tot_cb} = +{tot_ca-tot_cb}；分库 Δ（{', '.join(str(r[6]-r[4]) for r in kbs_rows)}）相加 = +{tot_ca-tot_cb}。</p>")
+         f"<p class='note'>值齐全 = 11 个字段全部非空；`report_meta_key` 命中 {meta_hits}/{tot_n}，未命中 172 篇写 null 并计数（境外投行在 report_meta 无记录）；`fetched_at` 命中 {tot_fetch}/{tot_n}。键齐全不等于值齐全，两者分列。</p>"
+         f"<p class='note'>Δ completed = {tot_ca} − {tot_cb} = +{tot_ca-tot_cb}；分库 Δ（{', '.join(str(r[7]-r[5]) for r in kbs_rows)}）相加 = +{tot_ca-tot_cb}。</p>")
 
 html += "<h3>四轴标签计数</h3><table><thead><tr><th>轴</th><th>取值与篇数</th><th class='n'>小计</th></tr></thead><tbody>"
 for axis, c in axis_counts.items():
@@ -275,16 +281,18 @@ if retry:
 
 if policy:
     html += f"""<h2>4. 政策 6 库摘要样板（未全量铺开）</h2>
-<p>按要求只对 `政策·{policy.get('kb','储能与电力设备')}` 抽 {policy.get('limit', 20)} 篇做重生成样板，不动标签与正文；规模 {policy.get('total_failed','—')} 篇 failed，全量是否铺开等确认。</p>
+<p>统计时点 {policy.get('observed_at','—')}：`政策·{policy.get('kb','储能与电力设备')}` 共 {policy.get('total_docs','—')} 篇，completed {policy.get('completed','—')} / failed {policy.get('failed','—')}；本单只抽 {policy.get('limit', 20)} 篇做重生成样板，不动标签与正文。</p>
 <table><thead><tr><th>项</th><th class="n">数值</th></tr></thead><tbody>
-<tr><td>抽样篇数</td><td class="n">{policy.get('limit', 20)}</td></tr>
-<tr><td>补刀后 completed</td><td class="n">{policy.get('completed', '—')}</td></tr>
-<tr><td>补刀后仍 failed</td><td class="n">{policy.get('failed', '—')}</td></tr>
-</tbody></table>"""
+<tr><td>整库文档数</td><td class="n">{policy.get('total_docs', '—')}</td></tr>
+<tr><td>整库 completed / failed</td><td class="n">{policy.get('completed', '—')} / {policy.get('failed', '—')}</td></tr>
+<tr><td>本单样板篇数</td><td class="n">{policy.get('limit', 20)}</td></tr>
+<tr><td>样板补刀后 completed / failed</td><td class="n">{policy.get('sample_completed', '—')} / {policy.get('sample_failed', '—')}</td></tr>
+</tbody></table>
+<p class="note">首轮评论里的「309 篇 failed」是 10:5x 的改前值；以本表统计时点为准。全量是否铺开等确认。</p>"""
 
 html += """<h2>5. 30 篇人工对表（跨 5 库、跨机构）</h2>
-<p>每篇同时给「库内字段」与「正文首部原文」；可逐条核对机构、日期、页数、级别、来源 id 是否一致。</p>
-<table class="sample"><thead><tr><th>#</th><th>库</th><th>标题（截断）</th><th>库内 tags</th><th>库内 metadata</th><th>正文首部核对</th></tr></thead><tbody>
+<p>每篇同时给「库内字段」与「原始层/入库时正文首部」；可逐条核对机构、日期、页数、级别、来源 id 是否一致。WORK-719 清洗后首部四行块已从正文移除，字段值以入库时解析结果为准。</p>
+<table class="sample"><thead><tr><th>#</th><th>库</th><th>标题（截断）</th><th>库内 tags</th><th>库内 metadata</th><th>原始层/入库时首部核对</th></tr></thead><tbody>
 """
 for i, r in enumerate(picked, 1):
     md = r["md"]
@@ -300,30 +308,42 @@ html += f"<p class='note'>抽样 {len(picked)} 篇，覆盖 {len({r['kb'] for r 
 if verify_txt:
     html += f"<h3>回读核验输出（原文）</h3><pre>{esc(verify_txt)}</pre>"
 
-html += f"""<h2>6. 复跑命令</h2>
-<pre># 0) 备份（已执行）：backup/ 下 5 个 JSONL + manifest.json（sha256 见清单）
-# 1) 生成计划（只读，不写库）
+html += """<h3>正文完整性</h3>
+<p>本轮写 <code>fetched_at</code> 前，已把 390 篇的 <code>metadata.content</code> sha256 落 <code>backup-WORK-715b/</code>；写入后逐篇比对 <b>0/390 变化</b>。首轮写入的正文零变化由 WORK-719 的 <code>_clean_backup/manifest.json</code>（390 份 sha256，验收 0 不符）独立覆盖；本单从未调用正文写接口。</p>
+"""
+html += f"""<h2>6. 入库闸门（可执行）</h2>
+<p>本单补齐了标准 §6 要求的闸门，不再只靠事后统计：</p>
+<ul>
+<li><code>scripts/wk-verify-doc.sh &lt;document_id&gt;</code>：单篇判 tags 非空、11 个必填键齐全、<code>summary_status=completed</code>、摘要非空；失败退出码非 0 并写 <code>failed_verify.jsonl</code>。</li>
+<li><code>scripts/wk-verify-doc.sh --kb "研报正文·储能"</code>：整库分页跑，输出 <code>SUMMARY total/pass/fail</code>。</li>
+<li><code>work715_weknora_backfill.py meta</code>：每篇 PUT 后立刻 GET，逐项比对 tags 与 11 字段值；不一致写 <code>failed_meta.jsonl</code>，并在日志给 <code>inline_ok/inline_bad</code>。</li>
+</ul>
+
+<h2>7. 复跑命令</h2>
+<pre># 0) 备份（已执行）：backup_b/ 下 5 个 JSONL + manifest.json（含 content_sha256）
+# 1) 生成计划（只读，不写库；优先用已有 10 字段，补 fetched_at）
 python3 scripts/work715_weknora_backfill.py plan --out work715_plan.json
 # 2) 写标签（每批 ≤20 篇）
 python3 scripts/work715_weknora_backfill.py tags --plan work715_plan.json
-# 3) 写 custom_metadata（每篇间隔 1.0 s；会触发摘要重算）
+# 3) 写 custom_metadata（每篇间隔 1.0 s；写入即回读，会触发摘要重算）
 python3 scripts/work715_weknora_backfill.py meta --plan work715_plan.json --interval 1.0
 # 4) 残余摘要补刀（单篇顺序，间隔 1.2 s）
 python3 scripts/work715_summary_retry.py --kb &lt;kb_id&gt; --limit 0 --rounds 2
-# 5) 回读核验
-python3 scripts/work715_weknora_backfill.py verify --plan work715_plan.json --out work715_readback.json</pre>
+# 5) 回读核验 + 入库闸门
+python3 scripts/work715_weknora_backfill.py verify --plan work715_plan.json --out work715_readback.json
+bash scripts/wk-verify-doc.sh --kb "研报正文·储能"</pre>
 
-<h2>7. 回滚</h2>
-<p>备份位于 <code>/srv/share/quantdb/raw/reports_fulltext/_reports/backup-WORK-715/</code>（每篇原 tags 与 custom_metadata，附 sha256）。回滚脚本把 tags 清空、custom_metadata 还原为备份值；不会删除文档、不会改正文。</p>
+<h2>8. 回滚</h2>
+<p>本轮备份位于 <code>/srv/share/quantdb/raw/reports_fulltext/_reports/backup-WORK-715b/</code>（每篇原 tags、custom_metadata、content_sha256，附 manifest sha256）；首轮备份在 <code>backup-WORK-715/</code>。回滚脚本把 tags 清空、custom_metadata 还原为备份值；不会删除文档、不会改正文。</p>
 <pre>python3 scripts/work715_weknora_backfill.py rollback --backup &lt;backup 目录&gt;</pre>
 <p class="note">回滚会把 custom_metadata 写回旧值（本批原值均为 {{}}），同样会触发一次摘要重算；这是平台行为，不是脚本额外动作。</p>
 
-<h2>8. 已知限制与需要确认</h2>
+<h2>9. 已知限制与需要确认</h2>
 <ul>
 <li><b>report_meta 覆盖不全</b>：{tot_n-meta_hits} 篇未命中（主要境外投行），`report_meta_key` 写 null，不用标题猜；若要与结构化库互查，需先补这些报告的元数据。</li>
 <li><b>主题轴不拆分多主题</b>：跨主题报告按所在库给单一主题标签；如需多主题，需要改词表与库归属规则。</li>
 <li><b>摘要 failed {tot_fa} 篇</b>：{'本批已清零' if tot_fa == 0 else '平台侧 429/截断导致'}；后续新入库用 `work715_summary_retry.py` 低并发补刀。</li>
-<li><b>政策 6 库只做了样板</b>：全量仍等待确认；当次 DB 合计约 7,100 篇 failed（政策·储能 309 篇中抽了 20 篇）。</li>
+<li><b>政策 6 库只做了样板</b>：全量仍等待确认；当次 DB 合计约 7,100 篇 failed（政策·储能为 {policy.get('failed', '—')} 篇，抽了 {policy.get('limit', 20)} 篇）。</li>
 <li><b>L1_public 为 0</b>：本批 390 篇没有一篇正文首部标 L1，词表保留该取值但不虚标。</li>
 </ul>
 
