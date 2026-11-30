@@ -972,8 +972,9 @@ def c10_region_axis(con) -> tuple[bool, dict[str, Any]]:
                 if add is None:
                     continue
                 base = abs(delta) if abs(delta) > 1e-9 else 1.0
-                delta_rows.append({"table": t, "region": key[0], "segment": key[1],
-                                   "freq": key[2], "period": p1.isoformat(), "cum_delta": round(delta, 4),
+                delta_rows.append({"table": t, "metric": cum, "region": key[0],
+                                   "segment": key[1], "freq": key[2],
+                                   "period": p1.isoformat(), "cum_delta": round(delta, 4),
                                    "added": round(add, 4),
                                    "rel_diff": round(abs(delta - add) / base, 4)})
     delta_bad = [r for r in delta_rows if r["rel_diff"] > 0.05]

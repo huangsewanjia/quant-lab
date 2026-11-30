@@ -724,8 +724,9 @@ def transform_eurostat_cv(raw: pd.DataFrame, manifest: dict) -> pd.DataFrame:
         nev = v.get("nev")
         if total is None and nev is None:
             continue
-        url = ("https://ec.europa.eu/eurostat/databrowser/view/road_eqr_lormot/"
-               "default/table?lang=en" if dataset == "road_eqr_lormot" else
+        # 客车来自 road_eqr_busmot，轻客/中重卡来自 road_eqr_lormot；按 seg 选，
+        # 不能读原始行循环里残留的 dataset 变量（复审 R2 实测：那会让所有行都指 busmot）。
+        url = (EUROSTAT_CV_URL if seg in ("轻客", "中重卡") else
                "https://ec.europa.eu/eurostat/databrowser/view/road_eqr_busmot/"
                "default/table?lang=en")
         period = _period_end(year, "annual")
@@ -1438,8 +1439,9 @@ def _load_group(
 ) -> list[dict[str, Any]]:
     results: list[dict[str, Any]] = []
     for source in sources:
-        # 多源表已在 run_load 里统一清过，逐源再清一次会互相抹掉
-        per_source_full = full and sources and _owners_of(source, sources) == 1
+        # 多源表已在 run_load 里统一清过，逐源再清一次会互相抹掉；
+        # 归属按全量源算（R2：按选中集算会在部分源装载时误判）。
+        per_source_full = full and _owners_of(source, SOURCES + FORECAST_SOURCES) == 1
         result = load_source(con, source, run_id, full=per_source_full)
         results.append(result)
         print(
@@ -1470,12 +1472,23 @@ def run_load(
     observation = [s for s in selected if s in SOURCES]
     forecast = [s for s in selected if s in FORECAST_SOURCES]
     # --full 的语义是「清表重装」；多个源写同一张拼装表时，如果每个源都 DELETE 整表，
-    # 后装的源会抹掉先装的源（WORK-704 复审 B1 实测：ESS 170→8 行）。所以这里先按表
-    # 统计源数，多源表在装载前只清一次、随后各源退回分区模式（full=False）。
-    owners: dict[str, int] = {}
-    for src in observation:
-        owners[src.table] = owners.get(src.table, 0) + 1
-    shared_tables = {t for t, n in owners.items() if n > 1}
+    # 后装的源会抹掉先装的源（WORK-704 复审 B1 实测：ESS 170→8 行）。
+    # 归属必须按「全量源」统计：只选部分源时若按选中集统计，会把多源表误判成单源，
+    # 整表清空后只剩这次选中的源（复审 R2 实测 ESS 170→8/162、CV 273→125）。
+    owner_sets: dict[str, set[str]] = {}
+    for src in SOURCES + FORECAST_SOURCES:
+        owner_sets.setdefault(src.table, set()).add(src.name)
+    selected_names = {s.name for s in selected}
+    if full:
+        for table, names in owner_sets.items():
+            chosen = names & selected_names
+            if chosen and chosen != names:
+                raise SystemExit(
+                    f"[industry] --full 需要同时装载 {table} 的全部源（还缺 "
+                    f"{sorted(names - chosen)}）；否则整表清空会抹掉未选源的行。"
+                    "只重装部分源请去掉 --full（按期替换即可）")
+    shared_tables = {t for t, names in owner_sets.items()
+                     if len(names & selected_names) > 1}
     if not observation and not forecast:
         print("[industry] 没有符合筛选条件的源，未装载", flush=True)
         return 0

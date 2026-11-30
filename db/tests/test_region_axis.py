@@ -288,8 +288,7 @@ def test_emmes_10_0_beats_9_0_same_key(qdb):
     assert "9.0 披露 100.0" in row[1]               # 落选值不丢
 
 
-def test_full_load_keeps_all_sources_of_shared_table(qdb):
-    _prepare_db(qdb)
+def _write_all_three_ess_sources():
     _write_parquet("nea_storage", [
         dict(dataset="nea_storage", source="国家能源局", source_url="http://example/n",
              period="2025-12", period_raw="2025", metric="cum_power",
@@ -299,19 +298,111 @@ def test_full_load_keeps_all_sources_of_shared_table(qdb):
         dict(period="2020-12-31", freq="annual", metric="cum_power",
              value=1.0, unit="GW", snapshot_month="2026-10"),
     ], ["period", "freq", "metric", "value", "unit", "snapshot_month"])
-    import duckdb as _duckdb
+    _write_csv("emmes_editions", [
+        dict(period="2025-12-31", segment="total", metric="cum_power", value=102.7,
+             unit="GW", edition="EMMES 10.0", evidence="10", source_url="http://example/e10"),
+    ], ["period", "segment", "metric", "value", "unit", "edition", "evidence", "source_url"])
 
+
+def test_run_load_full_keeps_all_sources_of_shared_table(qdb):
+    _prepare_db(qdb)
+    _write_all_three_ess_sources()
+    ind.run_load(names=["nea_storage", "eia860m_batteries", "emmes_editions"], full=True)
     with qdb.duckdb_connect() as con:
-        ind.apply_schema(con)
-        for src in ("nea_storage", "eia860m_batteries"):
-            ind.load_source(con, ind.SOURCE_BY_NAME[src], "run-pre")
-        # 模拟 run_load 的 --full：多源表先整表清一次，然后各源按分区装入
-        con.execute("DELETE FROM industry_ess_capacity_region").fetchall()
-        ind._load_group(con, [ind.SOURCE_BY_NAME["nea_storage"],
-                              ind.SOURCE_BY_NAME["eia860m_batteries"]], "run-full", False)
         regions = {r[0] for r in con.execute(
             "SELECT DISTINCT region FROM industry_ess_capacity_region").fetchall()}
-    assert regions == {"CN", "US"}, "多源表 --full 不许只剩最后一个源"
+    assert regions == {"CN", "US", "EU"}, "多源表 --full 不许只剩最后一个源"
+
+
+def test_run_load_full_rejects_partial_owner_set(qdb):
+    _prepare_db(qdb)
+    _write_all_three_ess_sources()
+    with pytest.raises(SystemExit) as exc:
+        ind.run_load(names=["emmes_editions"], full=True)
+    assert "全部源" in str(exc.value)
+    with qdb.duckdb_connect() as con:
+        # 拒绝执行且没有清表：表仍为空（首次装载），但不会出现「只剩 EU」的半表
+        assert con.execute("SELECT count(*) FROM industry_ess_capacity_region").fetchone()[0] == 0
+
+
+def test_run_eurostat_url_follows_segment(qdb):
+    _prepare_db(qdb)
+    rows = [
+        dict(dataset="road_eqr_lormot", geo="EU27_2020", vehicle="VG_LE3P5",
+             energy="TOTAL", year=2024, value=1000, unit="NR"),
+        dict(dataset="road_eqr_lormot", geo="EU27_2020", vehicle="VG_LE3P5",
+             energy="ELC", year=2024, value=100, unit="NR"),
+        dict(dataset="road_eqr_busmot", geo="EU27_2020", vehicle="",
+             energy="TOTAL", year=2024, value=500, unit="NR"),
+        dict(dataset="road_eqr_busmot", geo="EU27_2020", vehicle="",
+             energy="ELC", year=2024, value=50, unit="NR"),
+        dict(dataset="road_eqr_zev", geo="EU27_2020", vehicle="CAR",
+             energy="ELC", year=2024, value=1, unit="NR"),   # 末尾记录，不该影响 URL
+    ]
+    _write_csv("eurostat_cv", rows,
+               ["dataset", "geo", "vehicle", "energy", "year", "value", "unit"])
+    with qdb.duckdb_connect() as con:
+        ind.load_source(con, ind.SOURCE_BY_NAME["eurostat_cv"], "run-url")
+        got = dict(con.execute(
+            "SELECT segment, min(source_url) FROM industry_cv_electrification "
+            "GROUP BY 1").fetchall())
+    assert "busmot" in got["客车"]
+    assert "lormot" in got["轻客"]
+    assert all("busmot" not in v for k, v in got.items() if k != "客车"), got
+
+
+def test_tail_gap_is_detected(qdb):
+    _prepare_db(qdb)
+    with qdb.duckdb_connect() as con:
+        for metric, value in (("sales", 10.0), ("nev_sales", 1.0), ("nev_share", 10.0)):
+            con.execute(
+                "INSERT INTO industry_cv_electrification VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                ["EU", "客车", dt.date(2023, 12, 31), "annual", metric, value, "万辆",
+                 "测试", "Eurostat", "http://example", None,
+                 dt.datetime(2026, 11, 30), "snap"])
+        con.execute(
+            "INSERT INTO industry_cv_electrification VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            ["EU", "客车", dt.date(2024, 12, 31), "annual", "sales", 12.0, "万辆",
+             "测试", "Eurostat", "http://example", None,
+             dt.datetime(2026, 11, 30), "snap"])
+        gaps = {(g["segment"], g["metric"], g["kind"]) for g in checks.compute_gaps(con)}
+    assert ("客车", "nev_sales", "tail") in gaps
+    assert ("客车", "nev_share", "tail") in gaps
+
+
+def test_cnesa_overlap_reports_difference(qdb):
+    _prepare_db(qdb)
+    with qdb.duckdb_connect() as con:
+        con.execute(
+            "INSERT INTO industry_cnesa_storage VALUES (?,?,?,?,?,?,?,?,?)",
+            [dt.date(2026, 1, 1), "2026-01", "新型储能累计装机规模", 144.7, "GW",
+             "测试", "标题", dt.date(2026, 1, 22), "http://example/cnesa"])
+        _seed_ess(con, [
+            _ess("CN", "合计", dt.date(2025, 12, 31), "annual", "cum_power", 136.0),
+        ])
+        ok, detail = checks.c10_region_axis(con)
+    overlap = detail["checks"]["cnesa_overlap"]
+    assert overlap["pass"] and overlap["pairs"] == 1
+    row = overlap["rows"][0]
+    assert row["cnesa_gw"] == pytest.approx(144.7)
+    assert row["diff_gw"] == pytest.approx(-8.7)
+
+
+def test_delta_reconciliation_separates_annual_and_quarterly(qdb):
+    _prepare_db(qdb)
+    with qdb.duckdb_connect() as con:
+        for period, value in ((dt.date(2023, 12, 31), 10.0), (dt.date(2024, 12, 31), 20.0)):
+            _seed_ess(con, [_ess("US", "大储", period, "annual", "cum_power", value)])
+        for period, value in ((dt.date(2024, 9, 30), 18.0), (dt.date(2024, 12, 31), 20.0)):
+            _seed_ess(con, [_ess("US", "大储", period, "quarterly", "cum_power", value)])
+        _seed_ess(con, [_ess("US", "大储", dt.date(2024, 12, 31), "annual", "added_power", 10.0)])
+        _seed_ess(con, [_ess("US", "大储", dt.date(2024, 12, 31), "quarterly", "added_power", 2.0)])
+        ok, detail = checks.c10_region_axis(con)
+    deltas = detail["checks"]["delta_reconciliation"]["deltas"]
+    annual = [d for d in deltas if d["freq"] == "annual" and d["period"] == "2024-12-31"]
+    quarterly = [d for d in deltas if d["freq"] == "quarterly" and d["period"] == "2024-12-31"]
+    assert annual and annual[0]["cum_delta"] == pytest.approx(10.0)   # 20-10，不混入季度
+    assert quarterly and quarterly[0]["cum_delta"] == pytest.approx(2.0)
 
 
 def test_gap_ledger_requires_confirm(qdb, capsys):

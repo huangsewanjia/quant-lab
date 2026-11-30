@@ -1254,7 +1254,7 @@ industry_catalog_change(catalog_industry, catalog_indicator, field_name,
 | EU | 轻客 / 中重卡 / 客车 / 合计 | Eurostat | 148 | 2013-12-31 .. 2025-12-31 | `10ed3e6b178a` |
 
 合计：`industry_ess_capacity_region` **170 行**、`industry_cv_electrification` **273 行**、
-断档台账 **32 行**、目录变更留痕 **5 行**。
+断档台账 **34 行**（32 内部缺期 + 2 尾部缺电动化率）、目录变更留痕 **5 行**。
 
 口径差异（不抹平，逐条写明）：
 
@@ -1310,7 +1310,7 @@ $P -m db.checks.industry all
 |---|---|
 | 区域词表 | 两表 `region ∈ {CN,EU,US,JP,KR,SEA}`；空表由 C1 负责 |
 | 指标/频率词表 | ESS：cum_power/cum_energy/added_power/added_energy；CV：sales/sales_cum/nev_sales/nev_share/battery_gwh；freq ∈ annual/quarterly/monthly |
-| 时间轴连续性 | 同 (区域,细分,指标,频率) 内按频率补齐，缺期必须命中代码允许清单或 `industry_gap_ledger` 一行；台账里「有解释但数据已补」记 stale，不判 FAIL |
+| 时间轴连续性 | 同 (区域,细分,指标,频率) 内按频率补齐；另查「尾部缺期」（sales 到 2025 而电动化率只到 2024）；缺期必须命中代码允许清单或 `industry_gap_ledger` 一行；「有解释但数据已补」记 stale，不判 FAIL |
 | 分项相加=合计 | EU 同 (period, metric) 下 大储+分布式 = 合计，相对容差 0.1%；有合计但只披露一块分项判 FAIL |
 | Δ 相加=合计 Δ | 相邻期 `cum` 差 vs 当期 `added`（同 freq 内比，年度与季度不混算），5% 容差，全部差异逐条列出；实测 EU 2025：Δ=13.7 GW vs 新增 13.5 GW（差 1.46%，摘要约数/改版，列出不抹平） |
 | CNESA 重叠比对 | 2025 年末 CN 累计功率：CNESA 144.7 GW vs 能源局 136.0 GW，Δ −8.7 GW（−6.01%），每次运行写入闸报告 |
@@ -1319,7 +1319,7 @@ $P -m db.checks.industry all
 
 10 道闸实测（2026-11-30 09:27，报告 `/srv/share/quantdb/meta/checks/industry-20261130.json`）：
 C1–C10 **全部 PASS**（C1 19 张观测表；C5/C9 取最新一次覆盖 19 表的完整运行；
-C10 断档 32 条、未解释 0 条、stale 台账 0 条）。
+C10 断档 34 条（含 2 条尾部）、未解释 0 条、stale 台账 0 条）。
 
 ### 15.6 实测证据
 
@@ -1415,3 +1415,16 @@ DROP TABLE industry_catalog_change;
 未处置（记录在案，不静默）：S2 `industry_load_audit` 主键 `(run_id, table_name)` 在多源同表时
 只留最后一条源记录（C5 仍按表数判定，`meta/industry/load-*.json` 保留逐源明细）；S3 已按数据集
 改 URL；S5 测试已补 4 类 mutant 用例。复审第二轮对象：本段提交（见交付评论的 SHA）。
+
+### 15.10 第二轮复审处置（R2，2026-11-30）
+
+R2 审 `55f8d57`：B2–B6 全部验证通过；B1 只剩「部分源 + `--full`」一种残留，并指出 S3 修复引入 URL 回归。
+两条 blocking 处置：
+
+| 编号 | 问题 | 处置 | 验证 |
+|---|---|---|---|
+| B1 残留 | 只选多源表中的部分源再 `--full`，仍整表清空（ESS 170→8/162、CV 273→125） | 源归属改按**全量源**统计；`--full` 时若该表所有者没被全部选中，直接 `SystemExit` 拒绝执行（不清表） | 生产 `load --full --sources emmes_editions` 被拒且表仍 170 行；新增用例 `test_run_load_full_rejects_partial_owner_set` / `test_run_load_full_keeps_all_sources_of_shared_table`（后者走真实 `run_load`） |
+| 新回归 | Eurostat 分块 URL 读了原始行循环残留的 `dataset`，75 行轻客/中重卡被指到 busmot | 按 seg 选数据集（轻客/中重卡→lormot，客车→busmot） | 生产复核：轻客 39 行、中重卡 36 行→lormot，客车 37 行→busmot；新增用例 `test_run_eurostat_url_follows_segment`（末尾放一条 zev 记录） |
+| S | `delta_reconciliation` 缺指标名；新闸缺单测 | 条目补 `metric`；新增 `kind=tail`、`cnesa_overlap`、annual/quarterly 不混算三组用例 | `pytest db/tests` 284 项全过 |
+
+第三轮独立复审未起：守则规定最多 2 轮，第 3 轮前需用户点头（已在交付评论里作为决策项提出）。
