@@ -188,7 +188,7 @@ figure{{margin:18px 0}} figcaption{{font-size:13px;color:var(--muted);margin-top
 
 <div class="lede">五个研报库共 390 篇，全部补齐四轴标签（390/390）与 11 字段元数据（键齐全 390/390；值齐全 {tot_mdval}/390）；
 摘要 completed 从 131 篇升到 {tot_ca} 篇，failed 从 {tot_n-tot_cb} 篇降到 {tot_n-tot_ca} 篇。
-未改正文、未删文档、未建库；`L4_restricted` 全部沿用正文首部判定。</div>
+未改正文、未删文档、未建库（正文清洗属 WORK-719）；`L4_restricted` 全部沿用正文首部判定。</div>
 
 <div class="kpis">
 <div class="kpi"><b>{tot_tagged}/{tot_n}</b><span>tags 非空</span></div>
@@ -300,7 +300,7 @@ for i, r in enumerate(picked, 1):
           f"页数={esc(md.get('pages'))}；级别={esc(md.get('citation_level'))}；回查={esc((md.get('source_url') or '')[:46])}")
     html += (f"<tr><td class='n'>{i}</td><td>{r['kb']}</td><td>{esc(r['title'][:34])}</td>"
              f"<td>{esc('; '.join(r['tags']))}</td>"
-             f"<td>org_type={esc(md.get('org_type'))}; topic={esc(md.get('topic'))}; report_id={esc(md.get('report_id'))}; key={esc(md.get('report_meta_key'))}</td>"
+             f"<td>org_type={esc(md.get('org_type'))}; topic={esc(md.get('topic'))}; report_id={esc(md.get('report_id'))}; key={esc(md.get('report_meta_key'))}; fetched_at={esc(md.get('fetched_at'))}</td>"
              f"<td>{ev}</td></tr>")
 html += "</tbody></table>"
 html += f"<p class='note'>抽样 {len(picked)} 篇，覆盖 {len({r['kb'] for r in picked})} 个库、{len({r['md'].get('org_name') for r in picked})} 家机构。全量逐篇核对脚本：<code>scripts/work715_sample.py</code>。</p>"
