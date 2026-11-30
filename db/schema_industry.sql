@@ -492,7 +492,13 @@ SELECT * FROM (VALUES
   ('医药','医药制造业营业收入与利润总额','industry_stats_gov_release','value','部分','统计局利润表按行业分项，表头错位一列'),
   ('医药','医药工业增加值与出口交货值','industry_stats_gov_release','value','部分','有医药制造业增加值，出口交货值未单列'),
   ('医药','原料药与中间体出口量价','industry_comtrade_trade_values','value_usd','部分','只有 HS 3004 制剂出口，非原料药'),
-  ('医药','全球药品产量与跨境供应','industry_comtrade_trade_values','value_usd','部分','只有中国出口、单年度')
+  ('医药','全球药品产量与跨境供应','industry_comtrade_trade_values','value_usd','部分','只有中国出口、单年度'),
+  -- 拼装线 P0（WORK-704）
+  ('储能与电力设备','新型储能累计装机规模（功率/能量）','industry_ess_capacity_region','value','部分','WORK-704：CN 2023/2024/2025 年末累计与 2026Q3 累计/新增（国家能源局发布会）；2019-2022 未取到'),
+  ('储能与电力设备','美国储能装机与并网队列','industry_ess_capacity_region','value','部分','WORK-704：EIA-860M 2019-2026 年度/季度新增与累计（MW→GW、MWh→GWh），仅大储；并网队列未接'),
+  ('储能与电力设备','欧洲储能装机与应用结构','industry_ess_capacity_region','value','部分','WORK-704：EMMES 各版摘要，2022/2023/2025 新增、2024/2025 累计（EMMES 口径含 UK/NO/CH）'),
+  ('新能源车','汽车与新能源汽车产销量','industry_cv_electrification','value','部分','WORK-704：商用车月度销量 2020-05..2026-10（CAAM）；新能源商用车拆分未取到'),
+  ('新能源车','欧洲新车注册量与动力类型结构','industry_cv_electrification','value','部分','WORK-704：Eurostat 新注册 2019-2024，轻客/中重卡/客车纯电与合计；乘用车未接')
 ) AS t(catalog_industry, catalog_indicator, table_name, field_name, completeness, note);
 
 -- ---------------------------------------------------------------------------
@@ -616,3 +622,112 @@ FROM industry_load_diff
 WHERE change_type IN ('value_changed', 'row_dropped')
   AND changed_at >= current_localtimestamp() - INTERVAL 30 DAY
 ORDER BY changed_at DESC, table_name, period, indicator;
+
+-- ===========================================================================
+-- 15. 拼装线 P0（WORK-704）：区域储能装机 G02 / 商用车电动化 G18
+--
+-- 两张表都是「多源拼装」：同一指标由不同机构在不同口径下披露，行内必须能回指
+-- 到某一条来源（source + source_url + snapshot_id），冲突不抹平、分项不硬凑。
+-- 与既有 industry_* 观测表并列，不改它们的行。
+--
+-- 单位写死（C4 单位词表 + C10 区域时间轴闸共同校验）：
+--   * 功率一律 GW，能量一律 GWh（原始 万千瓦/亿千瓦/MW/MWh 在装载时换算，
+--     换算系数写进 caliber，原文句子同时留在 caliber 里）；
+--   * 销量一律 万辆，占比一律 %，带电量一律 GWh。
+-- 期（period）编码：年度 = 当年 12-31；季度 = 季末；月度 = 月末。freq 列标原始频率。
+-- ===========================================================================
+CREATE TABLE IF NOT EXISTS industry_ess_capacity_region (
+    "region"         VARCHAR   NOT NULL,
+    "segment"        VARCHAR   NOT NULL,
+    "period"         DATE      NOT NULL,
+    "freq"           VARCHAR   NOT NULL,
+    "metric"         VARCHAR   NOT NULL,
+    "value"          DOUBLE    NOT NULL,
+    "unit"           VARCHAR   NOT NULL,
+    "caliber"        VARCHAR,
+    "source"         VARCHAR   NOT NULL,
+    "source_url"     VARCHAR   NOT NULL,
+    "published_date" DATE,
+    "fetched_at"     TIMESTAMP NOT NULL,
+    "snapshot_id"    VARCHAR   NOT NULL,
+    PRIMARY KEY ("region", "segment", "period", "freq", "metric")
+);
+COMMENT ON TABLE industry_ess_capacity_region IS 'G02 全球分区域储能装机（大储/工商储/户储）拼装表（WORK-704）：每行一条可得口径，来源不同不合并；中国取国家能源局发布会、美国取 EIA-860M 台账、欧洲取 EMMES 各版摘要；日韩/东南亚暂无公开结构化源，见 docs/industry-ingest-2026.md §15';
+COMMENT ON COLUMN industry_ess_capacity_region.region IS '区域代码：CN / EU / US / JP / KR / SEA（只允许这 6 个，C10 校验）';
+COMMENT ON COLUMN industry_ess_capacity_region.segment IS '细分：大储 / 工商储 / 户储 / 分布式（BtM 合计）/ 合计（未拆分口径）';
+COMMENT ON COLUMN industry_ess_capacity_region.period IS '期：年度=当年12-31；季度=季末；月度=月末（C3 日期域 2000-01-01..今天+1）';
+COMMENT ON COLUMN industry_ess_capacity_region.freq IS '原始频率：annual / quarterly / monthly';
+COMMENT ON COLUMN industry_ess_capacity_region.metric IS '指标：cum_power(累计功率) / cum_energy(累计能量) / added_power(新增功率) / added_energy(新增能量)';
+COMMENT ON COLUMN industry_ess_capacity_region.value IS '数值；功率单位 GW，能量单位 GWh（raw 层的万千瓦/亿千瓦/MW 已在装载时换算）';
+COMMENT ON COLUMN industry_ess_capacity_region.unit IS '单位词表：GW / GWh（C4 单位词表校验，出现其他单位判 FAIL）';
+COMMENT ON COLUMN industry_ess_capacity_region.caliber IS '口径说明 + 原始单位与换算系数 + 原文句子（「｜原句：」之后）';
+COMMENT ON COLUMN industry_ess_capacity_region.source IS '来源机构（国家能源局 / U.S. EIA / EMMES）';
+COMMENT ON COLUMN industry_ess_capacity_region.snapshot_id IS '抓取快照标识（raw manifest 的 sha256 前 12 位），同一快照可复跑复现';
+
+CREATE TABLE IF NOT EXISTS industry_cv_electrification (
+    "region"         VARCHAR   NOT NULL,
+    "segment"        VARCHAR   NOT NULL,
+    "period"         DATE      NOT NULL,
+    "freq"           VARCHAR   NOT NULL,
+    "metric"         VARCHAR   NOT NULL,
+    "value"          DOUBLE    NOT NULL,
+    "unit"           VARCHAR   NOT NULL,
+    "caliber"        VARCHAR,
+    "source"         VARCHAR   NOT NULL,
+    "source_url"     VARCHAR   NOT NULL,
+    "published_date" DATE,
+    "fetched_at"     TIMESTAMP NOT NULL,
+    "snapshot_id"    VARCHAR   NOT NULL,
+    PRIMARY KEY ("region", "segment", "period", "freq", "metric")
+);
+COMMENT ON TABLE industry_cv_electrification IS 'G18 全球商用车电动化拼装表（WORK-704）：中国商用车销量取中汽协、欧洲取 Eurostat 新注册（轻客/中重卡/客车，按能源类型）；带电量与美日韩东南亚暂无公开结构化源，见 docs/industry-ingest-2026.md §15';
+COMMENT ON COLUMN industry_cv_electrification.region IS '区域代码：CN / EU / US / JP / KR / SEA';
+COMMENT ON COLUMN industry_cv_electrification.segment IS '细分：轻客(van, ≤3.5t) / 中重卡(lorry, >3.5t) / 客车(bus) / 合计';
+COMMENT ON COLUMN industry_cv_electrification.period IS '期：月度=月末；年度=当年12-31';
+COMMENT ON COLUMN industry_cv_electrification.freq IS '原始频率：monthly / annual';
+COMMENT ON COLUMN industry_cv_electrification.metric IS '指标：sales(销量) / nev_sales(新能源销量) / nev_share(电动化率) / battery_gwh(带电量)';
+COMMENT ON COLUMN industry_cv_electrification.value IS '数值；销量单位 万辆，占比单位 %，带电量单位 GWh';
+COMMENT ON COLUMN industry_cv_electrification.unit IS '单位词表：万辆 / % / GWh（C4 单位词表校验）';
+COMMENT ON COLUMN industry_cv_electrification.caliber IS '口径说明 + 原始单位与换算 + 原文/数据集定义；Eurostat 行注明「新注册」不等于「销量」';
+COMMENT ON COLUMN industry_cv_electrification.source IS '来源机构（中国汽车工业协会 CAAM / Eurostat）';
+COMMENT ON COLUMN industry_cv_electrification.snapshot_id IS '抓取快照标识（raw manifest sha256 前 12 位）';
+
+CREATE TABLE IF NOT EXISTS industry_catalog_change (
+    "catalog_industry"  VARCHAR NOT NULL,
+    "catalog_indicator" VARCHAR NOT NULL,
+    "field_name"        VARCHAR NOT NULL,
+    "old_value"         VARCHAR NOT NULL,
+    "new_value"         VARCHAR NOT NULL,
+    "reason"            VARCHAR NOT NULL,
+    "source_url"        VARCHAR,
+    "changed_at"        DATE    NOT NULL,
+    PRIMARY KEY ("catalog_industry", "catalog_indicator", "field_name", "changed_at")
+);
+COMMENT ON TABLE industry_catalog_change IS 'data_catalog「我们现有」字段的变更留痕（WORK-704）：原值/新值/原因/来源 URL/变更日，只追加不删改';
+COMMENT ON COLUMN industry_catalog_change.old_value IS '变更前「我们现有」原文（首次覆盖时的原值）';
+COMMENT ON COLUMN industry_catalog_change.new_value IS '变更后「我们现有」原文（实测口径，含表名与行数）';
+COMMENT ON COLUMN industry_catalog_change.reason IS '为什么改：实测覆盖 / 口径修正 / 源失效';
+COMMENT ON COLUMN industry_catalog_change.source_url IS '支撑新值的来源 URL（多源用逗号分隔，逐条可在 raw manifest 里查到）';
+
+-- ---------------------------------------------------------------------------
+-- 16. 断档台账（WORK-704）
+--
+-- 拼装表的「时间轴无断档或断档可解释」需要一个可回溯的台账，而不是把解释写在
+-- 代码注释里：C10 对每个断档要求这里有一行，写清为什么缺（上游没披露 / 口径
+-- 组合不成立 / 抓取未命中），并给出来源。台账只增不删；上游补上数据后断档消失，
+-- 对应台账行保留（C10 把「台账有、数据也有」记为 stale 信息，不判 FAIL）。
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS industry_gap_ledger (
+    "table_name"  VARCHAR NOT NULL,
+    "region"      VARCHAR NOT NULL,
+    "segment"     VARCHAR NOT NULL,
+    "metric"      VARCHAR NOT NULL,
+    "period"      DATE    NOT NULL,
+    "freq"        VARCHAR NOT NULL,
+    "reason"      VARCHAR NOT NULL,
+    "source_url"  VARCHAR,
+    "recorded_at" DATE    NOT NULL,
+    PRIMARY KEY ("table_name", "region", "segment", "metric", "period")
+);
+COMMENT ON TABLE industry_gap_ledger IS '拼装表断档台账（WORK-704）：C10 对每个断档要求这里有一行解释；上游补数后台账行保留，C10 报 stale 不判 FAIL';
+COMMENT ON COLUMN industry_gap_ledger.reason IS '断档原因：上游未披露该期 / 口径组合不成立（如 Eurostat 缺 TOTAL 或 ELC）/ 抓取未命中';

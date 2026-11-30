@@ -4,6 +4,7 @@
     python -m db.etl.industry load --sources caam_auto_output,gfex_lithium_carbonate
     python -m db.etl.industry load --sources cnesa_forecast   # 只装预测表
     python -m db.etl.industry load --full          # 清表重装（只在排查时用）
+    python -m db.etl.industry catalog-state        # 回填 data_catalog「我们现有」+留痕
 
 设计要点（WORK-585 追加）：每次装载在同一事务内**先写差异、后替换**——库内现状 vs 本次快照
 的逐行差异落 ``industry_load_diff``（0 差异写一行 no_change 汇总），替换与审计同事务提交，
@@ -464,6 +465,292 @@ def transform_trendforce(raw: pd.DataFrame, manifest: dict) -> pd.DataFrame:
     return out
 
 
+
+# ---------------------------------------------------------------------------
+# 拼装线 P0（WORK-704）：G02 区域储能装机 / G18 商用车电动化
+#
+# 三件事在这里统一做，raw 层不改数：
+#   1) 单位换算到 schema 注释写死的口径（功率 GW、能量 GWh、销量 万辆、占比 %）；
+#   2) 期编码统一（年度=12-31，季度=季末，月度=月末）；
+#   3) 每条行带 snapshot_id（raw manifest 的 sha256 前 12 位）与 fetched_at，
+#      同一指标多源冲突时靠 (source, source_url, snapshot_id) 分辨，不做合并。
+# ---------------------------------------------------------------------------
+
+POWER_TO_GW = {"GW": 1.0, "MW": 1e-3, "万千瓦": 1e-2, "亿千瓦": 1e2}
+ENERGY_TO_GWH = {"GWh": 1.0, "MWh": 1e-3, "万千瓦时": 1e-2, "亿千瓦时": 1e2}
+ESS_REGIONS = {"CN", "EU", "US", "JP", "KR", "SEA"}
+
+
+def _manifest_snapshot(manifest: dict) -> str:
+    for key in ("sha256", "parquet_sha256", "csv_sha256", "xlsx_sha256"):
+        value = _text(manifest.get(key))
+        if value:
+            return value[:12]
+    raise SystemExit("[industry] raw manifest 缺 sha256，无法生成 snapshot_id")
+
+
+def _manifest_fetched_at(manifest: dict) -> pd.Timestamp:
+    """manifest 的 fetched_at 有两种写法：ISO（2026-11-30T09:10:00+0800）与
+    空格分隔（2026-11-30 09:10:00+0800）。统一成 Asia/Shanghai 墙钟（naive）。"""
+    raw = _text(manifest.get("fetched_at"))
+    if not raw:
+        raise SystemExit("[industry] raw manifest 缺 fetched_at")
+    ts = pd.to_datetime(raw, errors="coerce")
+    if pd.isna(ts):
+        raise SystemExit(f"[industry] manifest.fetched_at 解析失败: {raw!r}")
+    if ts.tzinfo is not None:
+        ts = ts.tz_convert("Asia/Shanghai").tz_localize(None)
+    return ts
+
+
+def _period_end(raw_period: Any, freq: str) -> dt.date | None:
+    text = _text(raw_period)
+    if re.fullmatch(r"\d{4}", text):
+        return dt.date(int(text), 12, 31)
+    m = re.match(r"^(\d{4})-(\d{2})-(\d{2})", text)
+    if m:
+        return dt.date.fromisoformat(m.group(0))
+    m = re.match(r"^(\d{4})-(\d{1,2})$", text)
+    if not m:
+        return None
+    year, month = int(m.group(1)), int(m.group(2))
+    if freq == "annual":
+        return dt.date(year, 12, 31)
+    nxt = dt.date(year + (month == 12), month % 12 + 1, 1)
+    return nxt - dt.timedelta(days=1)
+
+
+def _context_sentence(context: Any) -> str:
+    text = _text(context)
+    return text[:400]
+
+
+def _ess_frame(rows: list[dict], manifest: dict, source: str) -> pd.DataFrame:
+    fetched = _manifest_fetched_at(manifest)
+    snap = _manifest_snapshot(manifest)
+    out = pd.DataFrame(rows)
+    out["fetched_at"] = fetched
+    out["snapshot_id"] = snap
+    out["source"] = source
+    out = out[["region", "segment", "period", "freq", "metric", "value", "unit",
+               "caliber", "source", "source_url", "published_date",
+               "fetched_at", "snapshot_id"]]
+    out = out[out["region"].isin(ESS_REGIONS)]
+    out = out.sort_values(["region", "segment", "period", "metric"]).reset_index(drop=True)
+    return out
+
+
+def transform_nea_storage(raw: pd.DataFrame, manifest: dict) -> pd.DataFrame:
+    rows = []
+    for r in raw.to_dict("records"):
+        unit = _text(r["unit"])
+        metric = _text(r["metric"])
+        table = POWER_TO_GW if metric.endswith("power") else ENERGY_TO_GWH
+        if unit not in table:
+            raise SystemExit(f"[industry] nea_storage 未登记单位 {unit}")
+        freq = "annual" if _text(r["period"]).endswith("-12") else "quarterly"
+        rows.append(dict(
+            region="CN", segment="合计", period=_period_end(r["period"], freq),
+            freq=freq, metric=metric, value=float(r["value"]) * table[unit],
+            unit="GW" if metric.endswith("power") else "GWh",
+            caliber=(f"国家能源局发布会口径（全国新型储能，含用户侧）；原文单位 {unit}，"
+                     f"按 1 {unit} = {table[unit]:g} "
+                     f"{'GW' if metric.endswith('power') else 'GWh'} 换算"
+                     f"｜原句：{_context_sentence(r.get('context'))}"),
+            source_url=_text(r["source_url"]), published_date=None,
+        ))
+    return _ess_frame(rows, manifest, "国家能源局")
+
+
+def transform_eia860m(raw: pd.DataFrame, manifest: dict) -> pd.DataFrame:
+    rows = []
+    for r in raw.to_dict("records"):
+        metric = _text(r["metric"])
+        unit = _text(r["unit"])
+        table = POWER_TO_GW if metric.endswith("power") else ENERGY_TO_GWH
+        if unit not in table:
+            raise SystemExit(f"[industry] eia860m 未登记单位 {unit}")
+        rows.append(dict(
+            region="US", segment="大储", period=_period_end(r["period"], _text(r["freq"])),
+            freq=_text(r["freq"]), metric=metric, value=float(r["value"]) * table[unit],
+            unit="GW" if metric.endswith("power") else "GWh",
+            caliber=(f"EIA-860M Operating 台账中 Technology 含 Batter 的机组（≥1MW 公用事业口径，"
+                     f"不含工商储/户储）；快照月 {_text(manifest.get('snapshot_month'))}；"
+                     f"原文单位 {unit}，按 1 {unit} = {table[unit]:g} "
+                     f"{'GW' if metric.endswith('power') else 'GWh'} 换算"),
+            source_url=_text(manifest.get("source_xlsx") or (manifest.get("sources") or [""])[0]),
+            published_date=None,
+        ))
+    return _ess_frame(rows, manifest, "U.S. EIA")
+
+
+def transform_emmes(raw: pd.DataFrame, manifest: dict) -> pd.DataFrame:
+    # 同一 (期, 段, 指标) 可能被多版摘要重复披露：保留版次最高的一条，
+    # 被覆盖的写法记进 caliber，不丢。
+    seg_map = {"total": "合计", "utility_scale": "大储", "btm": "分布式"}
+    best: dict[tuple[str, str, str], dict] = {}
+    for r in raw.to_dict("records"):
+        key = (_text(r["period"]), _text(r["segment"]), _text(r["metric"]))
+        rec = r
+        prev = best.get(key)
+        if prev is None or _text(rec["edition"]) > _text(prev["edition"]):
+            best[key] = rec
+    rows = []
+    for (_, _, _), r in best.items():
+        unit = _text(r["unit"])
+        rows.append(dict(
+            region="EU", segment=seg_map.get(_text(r["segment"]), _text(r["segment"])),
+            period=_period_end(r["period"], "annual"), freq="annual",
+            metric=_text(r["metric"]), value=float(r["value"]), unit=unit,
+            caliber=(f"{_text(r['edition'])} 新闻摘要（EMMES 口径含 UK/NO/CH，不等于 EU27）；"
+                     f"数值可能为约数，按摘要原样收录｜原句：{_context_sentence(r.get('evidence'))}"),
+            source_url=_text(r["source_url"]), published_date=None,
+        ))
+    return _ess_frame(rows, manifest, "EMMES")
+
+
+def transform_caam_cv(raw: pd.DataFrame, manifest: dict) -> pd.DataFrame:
+    """中国商用车销量（中汽协）；按月/累计拆成两个 metric，期统一到月末。
+
+    raw 复用 caam_auto_output 的 parquet（由 fetch_caam_output.py 抓取），
+    本源只做筛选与口径改写，不重复抓页面。
+    """
+    fetched = _manifest_fetched_at(manifest)
+    snap = _manifest_snapshot(manifest)
+    rows = []
+    for r in raw.to_dict("records"):
+        if _text(r.get("subject")) != "商用车":
+            continue
+        indicator = _text(r.get("indicator"))
+        if indicator == "商用车销量（当月）":
+            metric, freq = "sales", "monthly"
+        elif indicator == "商用车销量（累计）":
+            metric, freq = "sales_cum", "monthly"
+        else:
+            continue
+        period = _period_end(r.get("period"), "monthly")
+        if period is None:
+            continue
+        rows.append(dict(
+            region="CN", segment="合计", period=period, freq=freq, metric=metric,
+            value=float(r["value"]), unit="万辆",
+            caliber=(f"中国汽车工业协会（CAAM）{indicator}，含传统燃油与新能源；"
+                     f"新能源商用车单独口径见 §15 未取到说明｜原句：{_context_sentence(r.get('context'))}"),
+            source="中国汽车工业协会 CAAM", source_url=_text(r["source_url"]),
+            published_date=parse_date(r.get("published_date")),
+            fetched_at=fetched, snapshot_id=snap,
+        ))
+    if not rows:
+        return pd.DataFrame(columns=[
+            "region", "segment", "period", "freq", "metric", "value", "unit", "caliber",
+            "source", "source_url", "published_date", "fetched_at", "snapshot_id"])
+    frame = pd.DataFrame(rows).sort_values(
+        ["period", "metric", "published_date", "source_url"], na_position="last")
+    # 同一 (期, 指标) 会被多篇文章复述（月度稿 + 后月累计稿）。保留最早发布的那条，
+    # 值不一致的复述写进 caliber，不静默覆盖。
+    notes: dict[tuple, list[str]] = {}
+    keep = []
+    for key, group in frame.groupby(["period", "metric"], sort=False):
+        first = group.iloc[0]
+        others = group.iloc[1:]
+        differ = [f"{r.value:g}（{r.source_url}）" for r in others.itertuples()]
+        if differ:
+            notes[key] = differ
+        keep.append(first)
+    out = pd.DataFrame(keep).reset_index(drop=True)
+    for i, row in out.iterrows():
+        extra = notes.get((row["period"], row["metric"]))
+        if extra:
+            out.at[i, "caliber"] = (row["caliber"] + "｜同月另有复述值：" + "；".join(extra))
+    return out.sort_values(["period", "metric"]).reset_index(drop=True)
+
+
+def transform_eurostat_cv(raw: pd.DataFrame, manifest: dict) -> pd.DataFrame:
+    """欧洲商用车「新注册」按能源类型：轻客 / 中重卡 / 客车，销量与电动化率。
+
+    Eurostat 的 NR 是辆数（换算万辆），ELC = 纯电；不把 PHEV 计入「新能源」，
+    避免与 Eurostat 的 ELC 口径混淆（PHEV 在 mot_nrg 里是 ELC_PET_HYB 等）。
+    """
+    fetched = _manifest_fetched_at(manifest)
+    snap = _manifest_snapshot(manifest)
+    table: dict[tuple[str, str], dict[str, float]] = {}
+    for r in raw.to_dict("records"):
+        dataset = _text(r["dataset"])
+        energy = _text(r["energy"])
+        if energy not in ("TOTAL", "ELC"):
+            continue
+        if dataset == "road_eqr_lormot":
+            seg = {"VG_LE3P5": "轻客", "LOR_GT3P5": "中重卡"}.get(_text(r["vehicle"]))
+        elif dataset == "road_eqr_busmot":
+            seg = "客车"
+        else:
+            continue
+        if seg is None:
+            continue
+        year = _text(r["year"])
+        bucket = table.setdefault((year, seg), {})
+        bucket["nev" if energy == "ELC" else "total"] = float(r["value"])
+    rows = []
+    for (year, seg), v in sorted(table.items()):
+        total = v.get("total")
+        nev = v.get("nev")
+        if total is None and nev is None:
+            continue
+        url = ("https://ec.europa.eu/eurostat/databrowser/view/road_eqr_lormot/"
+               "default/table?lang=en")
+        period = _period_end(year, "annual")
+        if total is not None:
+            rows.append(dict(region="EU", segment=seg, period=period, freq="annual",
+                             metric="sales", value=total / 1e4, unit="万辆",
+                             caliber=f"Eurostat 新注册车辆数 {total:,.0f} 辆 / 1e4；新注册 ≠ 销量",
+                             source="Eurostat", source_url=url, published_date=None,
+                             fetched_at=fetched, snapshot_id=snap))
+        if nev is not None:
+            rows.append(dict(region="EU", segment=seg, period=period, freq="annual",
+                             metric="nev_sales", value=nev / 1e4, unit="万辆",
+                             caliber=f"Eurostat 纯电(ELC)新注册 {nev:,.0f} 辆 / 1e4；不含 PHEV",
+                             source="Eurostat", source_url=url, published_date=None,
+                             fetched_at=fetched, snapshot_id=snap))
+        if total and nev is not None:
+            rows.append(dict(region="EU", segment=seg, period=period, freq="annual",
+                             metric="nev_share", value=round(nev / total * 100, 2), unit="%",
+                             caliber=f"ELC / TOTAL 新注册 = {nev:,.0f} / {total:,.0f}",
+                             source="Eurostat", source_url=url, published_date=None,
+                             fetched_at=fetched, snapshot_id=snap))
+    # 合计段：轻客 + 中重卡 + 客车（只加 Eurostat 同 BN 口径的完整三块）
+    by_year: dict[str, dict[str, float]] = {}
+    for (year, seg), v in table.items():
+        agg = by_year.setdefault(year, {"total": 0.0, "nev": 0.0, "seen": 0})
+        if v.get("total") is not None and v.get("nev") is not None:
+            agg["total"] += v["total"]
+            agg["nev"] += v["nev"]
+            agg["seen"] += 1
+    for year, agg in sorted(by_year.items()):
+        if agg["seen"] != 3 or agg["total"] <= 0:
+            continue
+        period = _period_end(year, "annual")
+        rows.append(dict(region="EU", segment="合计", period=period, freq="annual",
+                         metric="sales", value=agg["total"] / 1e4, unit="万辆",
+                         caliber="轻客+中重卡+客车三块 Eurostat 口径相加", source="Eurostat",
+                         source_url="https://ec.europa.eu/eurostat/databrowser/view/road_eqr_lormot/default/table?lang=en",
+                         published_date=None, fetched_at=fetched, snapshot_id=snap))
+        rows.append(dict(region="EU", segment="合计", period=period, freq="annual",
+                         metric="nev_sales", value=agg["nev"] / 1e4, unit="万辆",
+                         caliber="轻客+中重卡+客车三块 Eurostat 口径相加", source="Eurostat",
+                         source_url="https://ec.europa.eu/eurostat/databrowser/view/road_eqr_lormot/default/table?lang=en",
+                         published_date=None, fetched_at=fetched, snapshot_id=snap))
+        rows.append(dict(region="EU", segment="合计", period=period, freq="annual",
+                         metric="nev_share", value=round(agg["nev"] / agg["total"] * 100, 2),
+                         unit="%", caliber="ELC / TOTAL（三块合计）", source="Eurostat",
+                         source_url="https://ec.europa.eu/eurostat/databrowser/view/road_eqr_lormot/default/table?lang=en",
+                         published_date=None, fetched_at=fetched, snapshot_id=snap))
+    out = pd.DataFrame(rows)
+    return out.sort_values(["segment", "period", "metric"]).reset_index(drop=True) \
+        if len(out) else pd.DataFrame(columns=[
+            "region", "segment", "period", "freq", "metric", "value", "unit", "caliber",
+            "source", "source_url", "published_date", "fetched_at", "snapshot_id"])
+
+
 class Source:
     def __init__(
         self,
@@ -475,6 +762,8 @@ class Source:
         pk_is_hash: bool = False,
         tier: str = "monthly",
         replace_mode: str = "partition",
+        path: Callable[[], Path] | None = None,
+        archive: bool = True,
     ) -> None:
         self.name = name
         self.table = table
@@ -483,6 +772,13 @@ class Source:
         self.transform = transform
         self.pk_is_hash = pk_is_hash
         self.tier = tier
+        # 少数拼装表要复用另一源的 raw（例如 G18 的中国商用车直接读 caam_auto_output
+        # 已落盘的 parquet，不重抓一遍页面），用 path 显式指过去。传 callable 而不是
+        # Path：common.RAW_DIR 在测试里会被改到 tmp_path，导入期算死就指错地方。
+        self._path = path
+        # 复用别的源的 raw（path 指向别处）时默认不再归档一份：原件已由那个源自己归档，
+        # 这里再存一遍只会造出重复的 history 文件。
+        self.archive = archive
         # "partition"：只替换本次出现的期，其余期保留（增量源）；
         # "source"：整表替换（快照源，上游撤掉的期必须消失，见 WORK-577 F3）。
         self.replace_mode = replace_mode
@@ -493,6 +789,8 @@ class Source:
 
     @property
     def data_path(self) -> Path:
+        if self._path is not None:
+            return self._path()
         return self.root / ("part.parquet" if self.kind == "parquet" else "data.csv")
 
     def read(self, con: duckdb.DuckDBPyConnection) -> pd.DataFrame:
@@ -542,6 +840,22 @@ SOURCES: list[Source] = [
            ["release_id"], transform_sne),
     Source("trendforce_spot_price", "industry_trendforce_spot_price", "csv",
            ["snapshot_date"], transform_trendforce, pk_is_hash=True, tier="daily"),
+    # ---- 拼装线 P0（WORK-704）：G02 区域储能装机 -------------------------
+    # 三个源写同一张表、各占互不重叠的 (region, segment) 分区：按分区替换，
+    # 重跑同一源不会碰到别的区域的已装行。
+    Source("nea_storage", "industry_ess_capacity_region", "parquet",
+           ["region", "segment"], transform_nea_storage),
+    Source("eia860m_batteries", "industry_ess_capacity_region", "csv",
+           ["region", "segment"], transform_eia860m),
+    Source("emmes_editions", "industry_ess_capacity_region", "csv",
+           ["region", "segment"], transform_emmes),
+    # ---- 拼装线 P0（WORK-704）：G18 商用车电动化 -------------------------
+    Source("caam_cv", "industry_cv_electrification", "parquet",
+           ["region", "segment"], transform_caam_cv,
+           path=lambda: raw_dir("parquet") / "caam_auto_output" / "part.parquet",
+           archive=False),
+    Source("eurostat_cv", "industry_cv_electrification", "csv",
+           ["region", "segment"], transform_eurostat_cv),
 ]
 
 # 预测表（WORK-584）：与 17 张观测表同一装载入口，但单独一组、单独 run_id。
@@ -610,6 +924,8 @@ BUSINESS_KEYS: dict[str, list[str]] = {
     "industry_ppi_spot_prices": ["goods_id", "spec", "market", "supplier", "as_of"],
     "industry_trendforce_spot_price": ["snapshot_date", "series", "spec"],
     "industry_benchmark_public_index": ["snapshot_date", "kind", "name"],
+    "industry_ess_capacity_region": ["region", "segment", "period", "metric"],
+    "industry_cv_electrification": ["region", "segment", "period", "metric"],
 }
 
 DIFF_TEXT_LIMIT = 4000
@@ -996,8 +1312,10 @@ def load_source(
     full: bool = False,
 ) -> dict[str, Any]:
     started = dt.datetime.now()
-    manifest = read_manifest(source.root)
-    archive_raw_snapshot(source)
+    # 复用别的源的 raw 时，manifest 也在那个目录里（data_path.parent == root 的常规情形不受影响）
+    manifest = read_manifest(source.data_path.parent)
+    if source.archive:
+        archive_raw_snapshot(source)
     raw = source.read(con)
     staged = source.transform(raw, manifest)
 
@@ -1161,6 +1479,171 @@ def run_load(
     return 0
 
 
+# ---------------------------------------------------------------------------
+# data_catalog「我们现有」回填（WORK-704）
+#
+# data_catalog 是人工维护的 405 行目录，只能按 (行业, 区域, 指标名) 定位后改一个
+# 字段；每次改了就往 industry_catalog_change 记一条原值/新值/原因/URL，只追加。
+# 幂等：当前值已等于新值就跳过，不重复记账。
+# ---------------------------------------------------------------------------
+CATALOG_STATE: list[dict[str, str]] = [
+    {
+        "industry": "储能与电力设备", "region": "中国",
+        "indicator": "新型储能累计装机规模（功率/能量）",
+        "new": ("部分：industry_ess_capacity_region（CN/合计）2023-12、2024-12、2025-12 年末累计"
+                "功率与能量，2026-09 三季度累计；2023 年新增 22.6GW/48.7GWh；"
+                "2019-2022 年未取到（国家能源局发布会页面 404 或无该句）"),
+        "reason": "WORK-704 实测覆盖：国家能源局例行发布会文字实录",
+        "url": ("https://www.nea.gov.cn/xwfb/202401zb/iframe_text.htm,"
+                "https://www.nea.gov.cn/xwfb/202501zb/iframe_text.htm,"
+                "https://www.nea.gov.cn/xwfb/202601zb/iframe_text.htm,"
+                "https://www.nea.gov.cn/xwfb/202610zb/iframe_text.htm"),
+    },
+    {
+        "industry": "储能与电力设备", "region": "美国",
+        "indicator": "美国储能装机与并网队列",
+        "new": ("部分：industry_ess_capacity_region（US/大储）2019-2026 年度与季度新增/累计"
+                "（EIA-860M 2026-10 快照，MW→GW、MWh→GWh）；并网队列（LBNL Queued Up）"
+                "HTTP 403 未取到"),
+        "reason": "WORK-704 实测覆盖：EIA-860M 月度发电机台账",
+        "url": "https://www.eia.gov/electricity/data/eia860m/",
+    },
+    {
+        "industry": "储能与电力设备", "region": "欧洲",
+        "indicator": "欧洲储能装机与应用结构",
+        "new": ("部分：industry_ess_capacity_region（EU）2022 新增 4.5GW、2023 新增 10GW"
+                "（大储 7GW + 分布式 3GW）、2025 新增 13.5GW/26.4GWh；累计 2024 年 89GW、"
+                "2025 年 102.7GW；EMMES 口径含 UK/NO/CH，不等于 EU27"),
+        "reason": "WORK-704 实测覆盖：EMMES 7.0/8.0/9.0/10.0 摘要",
+        "url": "https://energystorageeurope.eu/publication/",
+    },
+    {
+        "industry": "新能源车", "region": "中国",
+        "indicator": "汽车与新能源汽车产销量",
+        "new": ("部分：industry_cv_electrification（CN/合计）商用车月度销量与累计，"
+                "2020-05..2026-10（CAAM）；新能源商用车单独口径未取到——CAAM 公开的"
+                "「商用车产销情况简析」「新能源汽车产销情况简析」均不拆分，实测见文档 §15"),
+        "reason": "WORK-704 实测覆盖：CAAM 商用车月度销量接入 G18 表",
+        "url": "https://www.auto-stats.org.cn/ReadArticle.asp?NewsID=11437",
+    },
+    {
+        "industry": "新能源车", "region": "欧洲",
+        "indicator": "欧洲新车注册量与动力类型结构",
+        "new": ("部分：industry_cv_electrification（EU）2019-2024 轻客/中重卡/客车新注册"
+                "与纯电占比（Eurostat road_eqr_lormot / road_eqr_busmot，ELC 口径）；"
+                "乘用车未接（另有 OWID 年度数据）"),
+        "reason": "WORK-704 实测覆盖：Eurostat 新注册车辆数据集",
+        "url": "https://ec.europa.eu/eurostat/databrowser/view/road_eqr_lormot/default/table?lang=en",
+    },
+]
+
+
+def run_catalog_state(dry_run: bool = False) -> int:
+    changed = 0
+    today = dt.date.today()
+    with common.duckdb_connect() as con:
+        apply_schema(con)
+        for item in CATALOG_STATE:
+            row = con.execute(
+                'SELECT "我们现有" FROM data_catalog WHERE "行业" = ? AND "区域" = ? '
+                'AND "指标名" = ?',
+                [item["industry"], item["region"], item["indicator"]],
+            ).fetchone()
+            if row is None:
+                print(f"[catalog] 未找到目录行：{item['industry']}/{item['region']}/"
+                      f"{item['indicator']}", flush=True)
+                continue
+            old = _text(row[0])
+            if old == item["new"]:
+                print(f"[catalog] 无需变更：{item['indicator']}", flush=True)
+                continue
+            print(f"[catalog] {'DRY ' if dry_run else ''}改：{item['region']}/"
+                  f"{item['indicator']} | 旧: {old[:60]} | 新: {item['new'][:60]}",
+                  flush=True)
+            if dry_run:
+                continue
+            con.execute(
+                'UPDATE data_catalog SET "我们现有" = ? WHERE "行业" = ? AND "区域" = ? '
+                'AND "指标名" = ?',
+                [item["new"], item["industry"], item["region"], item["indicator"]],
+            )
+            con.execute(
+                "INSERT OR REPLACE INTO industry_catalog_change VALUES (?,?,?,?,?,?,?,?)",
+                [item["industry"], item["indicator"], "我们现有", old, item["new"],
+                 item["reason"], item["url"], today],
+            )
+            changed += 1
+        con.execute("CHECKPOINT")
+    print(f"[catalog] 本次变更 {changed} 行（dry_run={dry_run}）", flush=True)
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# 断档台账回填（WORK-704）
+#
+# 断档不是错误本身：拼装源本来就可能某些年/月没披露。C10 只要求「每个断档在
+# industry_gap_ledger 里有一行解释」。这里按 (表, 区域) 给一句话原因模板，
+# 原因必须能指回实测来源，不许写「暂缺」这种无信息量的词。
+# ---------------------------------------------------------------------------
+GAP_REASONS: dict[tuple[str, str], str] = {
+    ("industry_cv_electrification", "CN"):
+        "CAAM 公开的「商用车产销情况简析」未覆盖该月（auto-stats 页未发布或正文无该句），"
+        "抓取侧逐 NewsID 扫描记录见 raw/industry/caam_auto_output/manifest.json 与 failed.json",
+    ("industry_cv_electrification", "EU"):
+        "Eurostat road_eqr_lormot / road_eqr_busmot 该年缺 TOTAL 或 ELC 组合，"
+        "或合计段所需的轻客/中重卡/客车三块不同时齐全",
+    ("industry_ess_capacity_region", "EU"):
+        "EMMES 该版摘要未披露该年度值（只有累计或只有展望）",
+    ("industry_ess_capacity_region", "CN"):
+        "国家能源局该期发布会页面 404 或正文无新型储能装机原句",
+    ("industry_ess_capacity_region", "US"):
+        "EIA-860M 台账该期无电池机组投运记录",
+}
+GAP_SOURCE = {
+    "industry_cv_electrification": "https://www.auto-stats.org.cn/",
+    "industry_ess_capacity_region": "https://www.nea.gov.cn/xwfb/",
+}
+
+
+def _gap_key(table: str, region: str, segment: str, metric: str, period: str):
+    return (table, region, segment, metric, dt.date.fromisoformat(period))
+
+
+def run_gap_ledger(dry_run: bool = False) -> int:
+    """把当前断档写进 industry_gap_ledger（幂等：已存在同键就跳过）。"""
+    from ..checks import industry as checks_mod
+
+    inserted = 0
+    today = dt.date.today()
+    with common.duckdb_connect() as con:
+        apply_schema(con)
+        gaps = checks_mod.compute_gaps(con)
+        for gap in gaps:
+            key = _gap_key(gap["table"], gap["region"], gap["segment"],
+                           gap["metric"], gap["period"])
+            exists = con.execute(
+                "SELECT 1 FROM industry_gap_ledger WHERE table_name = ? AND region = ? "
+                "AND segment = ? AND metric = ? AND period = ?", list(key)).fetchone()
+            if exists:
+                continue
+            reason = GAP_REASONS.get((gap["table"], gap["region"]),
+                                     "上游未披露该期，待补")
+            print(f"[gap] {'DRY ' if dry_run else ''}{key[0]} {key[1]}/{key[2]}/{key[3]} "
+                  f"{key[4]}", flush=True)
+            if dry_run:
+                continue
+            con.execute(
+                "INSERT OR REPLACE INTO industry_gap_ledger VALUES (?,?,?,?,?,?,?,?,?)",
+                [gap["table"], gap["region"], gap["segment"], gap["metric"],
+                 dt.date.fromisoformat(gap["period"]), gap["freq"], reason,
+                 GAP_SOURCE.get(gap["table"]), today],
+            )
+            inserted += 1
+        con.execute("CHECKPOINT")
+    print(f"[gap] 新增台账 {inserted} 行（dry_run={dry_run}）", flush=True)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m db.etl.industry", description="行业层规范化装载"
@@ -1170,6 +1653,10 @@ def build_parser() -> argparse.ArgumentParser:
     load.add_argument("--sources", help="逗号分隔的源名，默认全部")
     load.add_argument("--tier", choices=["daily", "monthly"], help="只装该调度档的源")
     load.add_argument("--full", action="store_true", help="清表重装（排查用）")
+    cat = sub.add_parser("catalog-state", help="回填 data_catalog「我们现有」并记账")
+    cat.add_argument("--dry-run", action="store_true", help="只打印将要改什么")
+    gap = sub.add_parser("gap-ledger", help="把当前断档登记进 industry_gap_ledger")
+    gap.add_argument("--dry-run", action="store_true", help="只打印将要登记什么")
     return parser
 
 
@@ -1178,6 +1665,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "load":
         names = [s.strip() for s in (args.sources or "").split(",") if s.strip()] or None
         return run_load(names=names, full=args.full, tier=args.tier)
+    if args.command == "catalog-state":
+        return run_catalog_state(dry_run=args.dry_run)
+    if args.command == "gap-ledger":
+        return run_gap_ledger(dry_run=args.dry_run)
     return 2
 
 

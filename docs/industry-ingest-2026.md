@@ -1210,3 +1210,175 @@ reason 里的快照时间变成当前值。整源替换已经清掉的残留行�
 **回填可逆**：`backfill_diff_provenance()` 只改 `source_doc` 与 `reason` 两列，回填前整表快照在
 `/srv/share/quantdb/staging/industry_load_diff-before-work585-rework-20261129.parquet`（`COPY ... TO` 导出，
 `read_parquet()` 可直接比对）。
+
+## 15. 拼装线 P0：区域储能装机 G02 与商用车电动化 G18（WORK-704，2026-11-30）
+
+### 15.1 一句话
+
+新增两张拼装表 `industry_ess_capacity_region`（G02）与 `industry_cv_electrification`（G18），
+每条行都能回指到一条来源 URL 与一次抓取快照；四个新 fetcher 全部实跑落 raw，
+装载走既有 `db/etl/industry.py`（不新造框架），质量闸新增 C10 管「区域轴 + 断档台账 + 分项勾稽」。
+**先说清楚覆盖边界**：中国储能 2023–2025 年末 + 2026Q3、美国储能 2019Q1–2026Q3、
+欧洲储能 2022/2023/2025 新增与 2024/2025 累计、中国商用车（总量）2020-05–2026-10、
+欧洲商用车新注册 2013–2025（分轻客/中重卡/客车）。日韩与东南亚储能、美国商用车、
+两端「带电量」、中国「新能源商用车」拆分 **未取到**，逐条证据在 §15.7，不填估算值。
+
+### 15.2 表结构
+
+```sql
+-- 拼装口径：同一指标多源不合并，region/segment/metric 三列定位口径，caliber 存原文
+industry_ess_capacity_region(region, segment, period, freq, metric, value, unit,
+                             caliber, source, source_url, published_date,
+                             fetched_at, snapshot_id)
+  PRIMARY KEY (region, segment, period, freq, metric)
+industry_cv_electrification(同上 13 列)
+  PRIMARY KEY (region, segment, period, freq, metric)
+industry_gap_ledger(table_name, region, segment, metric, period, freq, reason,
+                    source_url, recorded_at)      -- 断档台账，只增不删
+industry_catalog_change(catalog_industry, catalog_indicator, field_name,
+                        old_value, new_value, reason, source_url, changed_at)
+```
+
+单位写死在列注释并由 C4 词表校验：功率 `GW`、能量 `GWh`、销量 `万辆`、占比 `%`。
+原始单位与换算系数写进 `caliber`（例：`原文单位 万千瓦时，按 1 万千瓦时 = 0.01 GWh 换算`），
+`freq` 保留原始频率（annual / quarterly / monthly），因此「年度 12-31」与「Q4 12-31」不冲突。
+
+### 15.3 入库实况（2026-11-30 09:27 CST，一次完整装载）
+
+| 区域 | 细分 | 来源 | 行数 | 期覆盖 | snapshot_id |
+|---|---|---|---|---|---|
+| CN | 合计（新型储能） | 国家能源局发布会 | 10 | 2023-12-31 .. 2026-09-30 | `9cd4d6a088ce` |
+| US | 大储 | EIA-860M（2026-10 快照） | 152 | 2019-03-31 .. 2026-09-30 | `af7c9e660d4f` |
+| EU | 合计 / 大储 / 分布式 | EMMES 7.0–10.0 摘要 | 8 | 2022-12-31 .. 2025-12-31 | `9c17082daec7` |
+| CN | 合计（商用车） | 中汽协 CAAM | 125 | 2020-05-31 .. 2026-10-31 | `bbefdfb03401` |
+| EU | 轻客 / 中重卡 / 客车 / 合计 | Eurostat | 148 | 2013-12-31 .. 2025-12-31 | `10ed3e6b178a` |
+
+合计：`industry_ess_capacity_region` **170 行**、`industry_cv_electrification` **273 行**、
+断档台账 **32 行**、目录变更留痕 **5 行**。
+
+口径差异（不抹平，逐条写明）：
+
+* 中国 = 国家能源局「全国已建成投运新型储能」口径，**含用户侧**，因此细分记「合计」，
+  不冒充「大储」。CNESA 白皮书给出的 144.7GW 与此同期（2025 年末）不同源，两只数字并存。
+* 美国 = EIA-860M 台账中 `Technology` 含 `Batter` 的机组（≥1MW 公用事业口径），
+  只有大储；工商储/户储不在 860M 范围内。
+* 欧洲 = EMMES 口径 **含 UK/NO/CH，不等于 EU27**；摘要里 2022/2023 为约数（原文 `about`）。
+* 中国商用车 = CAAM 总量（含燃油+新能源），`sales`（当月）与 `sales_cum`（年内累计）两个 metric。
+* 欧洲商用车 = Eurostat **新注册**（不是销量），`ELC` 只含纯电、不含 PHEV；合计段只在
+  轻客/中重卡/客车三块同时具备 TOTAL 与 ELC 时计算（当前 2013–2021 齐全）。
+
+### 15.4 链路与复跑
+
+```bash
+# 一条命令：抓取 → 装载 → 断档台账 → 10 道闸
+bash /srv/share/quantdb/code/quant-lab/scripts/work704_rerun.sh
+
+# 只重装 + 闸（raw 已在，离线可用）
+bash /srv/share/quantdb/code/quant-lab/scripts/work704_rerun.sh --no-fetch
+```
+
+单步命令（排查用）：
+
+```bash
+P=/home/moyongkai/.venvs/quantdb/bin/python
+cd /srv/share/quantdb/code/industry_fetch && $P fetch_nea_storage.py
+cd /srv/share/quantdb/raw/industry_alt/eia860m_batteries && $P fetch.py
+cd /srv/share/quantdb/raw/industry_alt/emmes_editions   && $P fetch.py
+cd /srv/share/quantdb/raw/industry_alt/eurostat_cv       && $P fetch.py
+cd /srv/share/quantdb/code/quant-lab
+$P -m db.etl.industry load --sources nea_storage,eia860m_batteries,emmes_editions,caam_cv,eurostat_cv
+$P -m db.etl.industry gap-ledger          # 断档入台账（幂等）
+$P -m db.etl.industry catalog-state       # data_catalog「我们现有」回填 + 留痕（幂等）
+$P -m db.checks.industry all
+```
+
+`caam_cv` 不单独抓页面：它读 `raw/industry/caam_auto_output/part.parquet`（定时任务维护的 CAAM 月稿），
+只做筛选与口径改写（`Source(path=...)`，复用 raw 时不重复归档）。
+
+### 15.5 质量闸 C10_region_axis
+
+| 判据 | 说明 |
+|---|---|
+| 区域词表 | 两表 `region ∈ {CN,EU,US,JP,KR,SEA}`；空表由 C1 负责 |
+| 指标/频率词表 | ESS：cum_power/cum_energy/added_power/added_energy；CV：sales/sales_cum/nev_sales/nev_share/battery_gwh；freq ∈ annual/quarterly/monthly |
+| 时间轴连续性 | 同 (区域,细分,指标,频率) 内按频率补齐，缺期必须命中代码允许清单或 `industry_gap_ledger` 一行；台账里「有解释但数据已补」记 stale，不判 FAIL |
+| 分项相加=合计 | EU 同 (period, metric) 下 大储+分布式 = 合计，相对容差 0.1% |
+| 累计不减 / 新增≤累计 | 同 (区域,细分) 的 cum 序列单调不减；同期 added ≤ cum |
+| 占比不越界 | nev_share ∈ [0,100]；nev_sales ≤ sales |
+
+10 道闸实测（2026-11-30 09:27，报告 `/srv/share/quantdb/meta/checks/industry-20261130.json`）：
+C1–C10 **全部 PASS**（C1 19 张观测表；C5/C9 取最新一次覆盖 19 表的完整运行；
+C10 断档 32 条、未解释 0 条、stale 台账 0 条）。
+
+### 15.6 实测证据
+
+抓取输出（同一版本，09:25–09:27）：
+
+```
+[nea_storage]      rows=10  bytes=7241   time_range={'min': '2023-12', 'max': '2026-09'} sha256=9cd4d6a088cef118…
+[eia860m_batteries]{"rows": 152, "snapshot_month": "2026-10", "battery_generators": 1159,
+                    "csv_bytes": 7887, "csv_sha256": "af7c9e660d4fcceea945e4e7edeb9ffc…"}
+[emmes_editions]   {"rows": 8, "csv_bytes": 2208, "csv_sha256": "9c17082daec78103…"}
+[eurostat_cv]      {"rows": 399, "csv_bytes": 20522, "csv_sha256": "10ed3e6b178af66b…"}
+```
+
+装载（2026-11-30 09:27:53，`meta/industry/load-20261130T092753.json`）：
+`industry_ess_capacity_region` 由 3 个源分 1/1/3 个分区装成 170 行；`industry_cv_electrification`
+由 2 个源分 1/4 个分区装成 273 行；其余 17 张观测表行数与上一次一致（按期替换未误删）。
+
+同参数连跑两次行数不变（幂等）：第二次装载 5 个源的 `total` 仍为 170 / 273，diff 写 `no_change` 汇总。
+
+探针（2026-11-30 09:3x，`curl -A <Chrome UA> -m 25`，状态码 / 字节数 / 内容类型）：
+
+| 目标 | 结果 | 结论 |
+|---|---|---|
+| `www.aceea.auto`→`acea.auto/cv-registrations/` | 200 / 105,498 / text/html | 可访问；页面给月表，本轮用 Eurostat 结构化 API，月表留第 2 批 |
+| `emp.lbl.gov/queues` | 403 / 5,494 | 美国并网队列未取到 |
+| `afdc.energy.gov/data/10567` | 404 / 19,411 | 美国车辆注册数据源不存在，未取到 |
+| `www.enecho.meti.go.jp/statistics/energy_consumption/` | 202 / 0 | 日本 ANRE 挡住抓取，未取到 |
+| `www.kea.or.kr` | 000 / 0（连接失败） | 韩国 KEA 未取到 |
+| `aseanenergy.org` | 200 / 244,335 | 可访问，但站内无分国家储能装机年度序列，未取到 |
+| `www.cbea.com` | 000 / 0（连接失败） | 中国电池装机（=带电量代理）未取到 |
+
+### 15.7 未取到清单（逐条，附实测）
+
+1. **日本 / 韩国 / 东南亚储能装机**：ANRE 202 / KEA 连接失败 / ACE 无序列（见 §15.6 探针）。
+   台账里没有对应行——不是「填 0」，是这两个区域目前**一行都没有**，`region` 词表保留 JP/KR/SEA 备将来接入。
+2. **美国商用车电动化（G18·US）**：AFDC 数据页 404、ACT Research 付费；本轮未取到。
+3. **带电量（`battery_gwh`）**：G02/G18 两端都无公开结构化源；CBEA 连接失败。指标位已建、当前 0 行。
+4. **中国新能源商用车拆分**：CAAM 公开的「商用车产销情况简析」与「新能源汽车产销情况简析」
+   均只给总量。实测扫描 `auto-stats.org.cn` NewsID 11404–11439：4 篇新能源汽车简析、3 篇商用车简析，
+   正文均无「新能源商用车」字样；故中国只入商用车总量，`nev_sales/nev_share` 中国段未取到。
+5. **中国储能 2019–2022 年度值**：国家能源局 2020–2022 年季度发布会 `iframe_text.htm` 全部 404
+   （逐 URL 状态在 `raw/industry/nea_storage/manifest.json` 的 `params.probes`），CNESA 白皮书需注册下载；
+   实测起点 2023-12。
+6. **美国并网队列**：LBNL Queued Up 403（同上）。
+7. **欧洲 2024 年度新增**：EMMES 9.0 只给 2024 年末累计 89GW，没给当年新增；已进断档台账
+   （`industry_gap_ledger`，原因「EMMES 该版摘要未披露该年度值」），不推算。
+
+### 15.8 回滚
+
+```sql
+-- ① 数据：只回滚本单新增对象，不动 17 张既有观测表
+DELETE FROM industry_ess_capacity_region;
+DELETE FROM industry_cv_electrification;
+DELETE FROM industry_gap_ledger;
+DELETE FROM industry_catalog_change;
+-- ② 目录「我们现有」恢复为改前原文（逐条按 industry_catalog_change.new_value → old_value）
+UPDATE data_catalog SET "我们现有" = '无'
+ WHERE ("行业", "区域", "指标名") IN (
+   ('储能与电力设备','中国','新型储能累计装机规模（功率/能量）'),
+   ('储能与电力设备','美国','美国储能装机与并网队列'),
+   ('储能与电力设备','欧洲','欧洲储能装机与应用结构'),
+   ('新能源车','中国','汽车与新能源汽车产销量'),
+   ('新能源车','欧洲','欧洲新车注册量与动力类型结构'));
+-- ③ 对象：确认要彻底移除时再删表（先备份 db 文件）
+DROP TABLE industry_ess_capacity_region;
+DROP TABLE industry_cv_electrification;
+DROP TABLE industry_gap_ledger;
+DROP TABLE industry_catalog_change;
+```
+
+代码回滚：`git revert <本单提交>`；raw 快照（`raw/industry/nea_storage/`、
+`raw/industry_alt/{eia860m_batteries,emmes_editions,eurostat_cv}/`）只增不删，回滚代码不影响它们。
+`industry_catalog_map` 里本单加的 5 行是 schema 字面量，删表/回滚后重跑 `apply_schema` 会按旧字面量重建。

@@ -6,7 +6,7 @@
 
 九道闸，任一 FAIL 退出 1：
 
-  C1_rows_nonzero        17 张 industry_* 表都存在且行数 > 0
+  C1_rows_nonzero        全部 industry_* 观测表都存在且行数 > 0
   C2_primary_key         主键列无 NULL、主键唯一；哈希主键的源另报业务键重复数
   C3_date_domain         所有日期列落在 2000-01-01 .. 今天+1；月份列落在 2000-01 .. 当月
   C4_unit_reconciliation 单位勾稽：
@@ -22,7 +22,7 @@
                            主键唯一、必填列非空、period_target 晚于今天、
                            period_target_type 与日期编码/原文表述一致、单位在词表内、
                            context 含「预计/有望」类语气词且能在正文快照里逐字定位
-  C9_load_diff           装载留痕完整性（WORK-585）：最新一次覆盖 17 张表的运行，每张表都要
+  C9_load_diff           装载留痕完整性（WORK-585）：最新一次覆盖全部表的运行，每张表都要
                           留过痕（差异行或 no_change 汇总行）；diff 行须能对上 audit、
                           change_type 合法、reason 非空、各类型的字段组合正确（不判断变化是否符合预期）
 
@@ -47,7 +47,9 @@ def report_dir() -> Path:
     return common.META_DIR / "checks"
 
 
-TABLES = [s.table for s in SOURCES]
+# 多个源可能写同一张拼装表（WORK-704：G02 三源、G18 两源），审计按「表」记一行，
+# 所以这里要去重，否则 C1/C5/C9 会按源数（23）而非表数（19）算覆盖率。
+TABLES = list(dict.fromkeys(s.table for s in SOURCES))
 
 # 每张带单位列的表允许的单位词表（与 schema 列注释一致）。上游悄悄改单位时
 # C4 会失败。有 unit 列的表共 11 张，全部在此；没有单位列的 6 张
@@ -76,6 +78,9 @@ UNIT_VOCABULARY: dict[str, tuple[str, str, set[str]]] = {
     "industry_ppi_spot_prices": ("price_unit", "price", {"吨", "公斤", "千克"}),
     "industry_stats_gov_release": ("unit", "value", {"%", "亿元/%"}),
     "industry_trendforce_spot_price": ("unit", "value", {"USD"}),
+    # 拼装表（WORK-704）：功率统一 GW、能量统一 GWh；销量 万辆、占比 %、带电量 GWh
+    "industry_ess_capacity_region": ("unit", "value", {"GW", "GWh"}),
+    "industry_cv_electrification": ("unit", "value", {"万辆", "%", "GWh"}),
 }
 
 
@@ -97,6 +102,8 @@ DATE_COLUMNS: dict[str, list[str]] = {
     "industry_ppi_spot_prices": ["as_of"],
     "industry_sne_public_battery": ["publish_date"],
     "industry_trendforce_spot_price": ["snapshot_date"],
+    "industry_ess_capacity_region": ["period", "published_date"],
+    "industry_cv_electrification": ["period", "published_date"],
 }
 
 # BUSINESS_KEYS 定义在 etl/industry.py（差异日志与 C2 的重复检查共用一份）。
@@ -341,7 +348,7 @@ def c4_unit_reconciliation(con) -> tuple[bool, dict[str, Any]]:
 
 
 def c5_audit_consistency(con) -> tuple[bool, dict[str, Any]]:
-    # 取「覆盖全部 17 张表」的最新一次运行，而不是 run_id 的字典序最大值：
+    # 取「覆盖全部表」的最新一次运行，而不是 run_id 的字典序最大值：
     # 单源排查（--sources）与测试运行也会写审计，字典序可能排在正式运行之后。
     row = con.execute(
         "SELECT run_id, max(finished_at) FROM industry_load_audit "
@@ -625,7 +632,7 @@ DIFF_CHANGE_TYPES = ("value_changed", "row_added", "row_dropped", "no_change")
 
 
 def c9_load_diff(con) -> tuple[bool, dict[str, Any]]:
-    """留痕完整性（WORK-585）：最近一次覆盖 17 表的装载，每张表都要留过痕。
+    """留痕完整性（WORK-585）：最近一次覆盖全部表的装载，每张表都要留过痕。
 
     判据与 C5 同一取数口径（覆盖全部表的最新一次运行）。这条闸只回答「替换有没有
     记账」，不判断变化是否符合业务预期——后者是人看 v_industry_load_changes_recent
@@ -693,6 +700,227 @@ def c9_load_diff(con) -> tuple[bool, dict[str, Any]]:
     }
 
 
+ESS_TABLE = "industry_ess_capacity_region"
+CV_TABLE = "industry_cv_electrification"
+REGION_AXIS_TABLES = (ESS_TABLE, CV_TABLE)
+ALLOWED_REGIONS = {"CN", "EU", "US", "JP", "KR", "SEA"}
+ALLOWED_METRICS = {
+    ESS_TABLE: {"cum_power", "cum_energy", "added_power", "added_energy"},
+    CV_TABLE: {"sales", "sales_cum", "nev_sales", "nev_share", "battery_gwh"},
+}
+ALLOWED_FREQ = {"annual", "quarterly", "monthly"}
+# 断档允许清单：键 = (表, 区域, 细分, 指标, 期)。只有「上游确实没披露」才允许，
+# 且必须在 docs/industry-ingest-2026.md §15 里有对应说明；其余断档判 FAIL。
+ALLOWED_GAPS: set[tuple[str, str, str, str, str]] = {
+    # EMMES 9.0（2025-03）只给 2024 年末累计 89GW，没给 2024 年度新增
+    (ESS_TABLE, "EU", "合计", "added_power", "2024-12-31"),
+    (ESS_TABLE, "EU", "合计", "added_energy", "2024-12-31"),
+}
+
+
+def _month_end(year: int, month: int) -> dt.date:
+    return dt.date(year + (month == 12), month % 12 + 1, 1) - dt.timedelta(days=1)
+
+
+def _quarter_end(year: int, quarter: int) -> dt.date:
+    return _month_end(year, quarter * 3)
+
+
+def _period_seq(freq: str, dates: list[dt.date]) -> list[str]:
+    """把实际期按频率补齐成连续序列，返回缺失期（ISO 字符串）。"""
+    if not dates:
+        return []
+    have = {d.isoformat() for d in dates}
+    lo, hi = min(dates), max(dates)
+    out: list[str] = []
+    if freq == "annual":
+        for year in range(lo.year, hi.year + 1):
+            key = dt.date(year, 12, 31).isoformat()
+            if key not in have:
+                out.append(key)
+    elif freq == "quarterly":
+        year, quarter = lo.year, (lo.month - 1) // 3 + 1
+        while True:
+            end = _quarter_end(year, quarter)
+            if end > hi:
+                break
+            if end.isoformat() not in have:
+                out.append(end.isoformat())
+            quarter += 1
+            if quarter == 5:
+                quarter, year = 1, year + 1
+    else:
+        year, month = lo.year, lo.month
+        while True:
+            end = _month_end(year, month)
+            if end > hi:
+                break
+            if end.isoformat() not in have:
+                out.append(end.isoformat())
+            month += 1
+            if month == 13:
+                month, year = 1, year + 1
+    return out
+
+
+def compute_gaps(con) -> list[dict[str, Any]]:
+    """两张拼装表里所有超出允许清单的断档（不做台账判定，台账判定在 C10）。"""
+    gaps: list[dict[str, Any]] = []
+    for t in REGION_AXIS_TABLES:
+        rows = con.execute(
+            f"SELECT region, segment, metric, freq, period FROM {t} "
+            f"ORDER BY region, segment, metric, freq, period").fetchall()
+        series: dict[tuple[str, str, str, str], list[dt.date]] = {}
+        for region, segment, metric, freq, period in rows:
+            series.setdefault((region, segment, metric, freq), []).append(period)
+        for (region, segment, metric, freq), dates in series.items():
+            for missing in _period_seq(freq, dates):
+                gaps.append({"table": t, "region": region, "segment": segment,
+                             "metric": metric, "freq": freq, "period": missing})
+    return gaps
+
+
+def c10_region_axis(con) -> tuple[bool, dict[str, Any]]:
+    """拼装表闸：取值枚举、时间轴连续性、分项勾稽与单调性（WORK-704）。"""
+    detail: dict[str, Any] = {}
+    checks: dict[str, Any] = {}
+    ok = True
+
+    regions = {
+        t: [r[0] for r in con.execute(
+            f"SELECT DISTINCT region FROM {t} ORDER BY 1").fetchall()]
+        for t in REGION_AXIS_TABLES
+    }
+    bad_regions = {t: [r for r in rs if r not in ALLOWED_REGIONS] for t, rs in regions.items()}
+    checks["regions_in_vocabulary"] = {
+        "regions": regions, "bad": bad_regions,
+        # 空表由 C1 负责；这里只判「有数据的表里区域值是否越界」，并在两张表都空时判 FAIL
+        "pass": all(not v for v in bad_regions.values()) and any(regions.values()),
+    }
+    ok = ok and checks["regions_in_vocabulary"]["pass"]
+
+    bad_metric = {}
+    bad_freq = {}
+    for t in REGION_AXIS_TABLES:
+        rows = con.execute(f"SELECT DISTINCT metric FROM {t}").fetchall()
+        bad_metric[t] = sorted(r[0] for r in rows if r[0] not in ALLOWED_METRICS[t])
+        frows = con.execute(f"SELECT DISTINCT freq FROM {t}").fetchall()
+        bad_freq[t] = sorted(r[0] for r in frows if r[0] not in ALLOWED_FREQ)
+    checks["metrics_and_freq_in_vocabulary"] = {
+        "bad_metric": bad_metric, "bad_freq": bad_freq,
+        "pass": all(not v for v in bad_metric.values()) and all(not v for v in bad_freq.values()),
+    }
+    ok = ok and checks["metrics_and_freq_in_vocabulary"]["pass"]
+
+    # 时间轴：同 (区域, 细分, 指标, 频率) 内不得断档；每条断档要么在代码允许清单，
+    # 要么在 industry_gap_ledger 里有一行解释（台账 = 可回溯的「为什么缺」）。
+    raw_gaps = compute_gaps(con)
+    def _as_date(value):
+        return value if isinstance(value, dt.date) else dt.date.fromisoformat(str(value))
+
+    ledger = {
+        (t, r, seg, m, _as_date(pd_))
+        for t, r, seg, m, pd_ in con.execute(
+            "SELECT table_name, region, segment, metric, period "
+            "FROM industry_gap_ledger").fetchall()
+    }
+    gaps = []
+    for g in raw_gaps:
+        key = (g["table"], g["region"], g["segment"], g["metric"],
+               _as_date(g["period"]))
+        gaps.append({**g, "allowed": (g["table"], g["region"], g["segment"],
+                                      g["metric"], g["period"]) in ALLOWED_GAPS
+                                 or key in ledger})
+    unexpected_gaps = [g for g in gaps if not g["allowed"]]
+    gap_keys = {(g["table"], g["region"], g["segment"], g["metric"],
+                 _as_date(g["period"])) for g in raw_gaps}
+    stale_ledger = sorted(str(k) for k in ledger - gap_keys)
+    checks["time_axis_continuous"] = {
+        "gaps": gaps, "unexpected": unexpected_gaps, "stale_ledger": stale_ledger,
+        "pass": not unexpected_gaps,
+    }
+    ok = ok and checks["time_axis_continuous"]["pass"]
+
+    # 分项相加 = 合计（EU：大储 + 分布式 = 合计；同期同指标）
+    split_rows = con.execute(
+        f"""
+        SELECT period, metric,
+               sum(value) FILTER (WHERE segment IN ('大储', '分布式')) AS parts,
+               max(value) FILTER (WHERE segment = '合计')             AS total
+        FROM {ESS_TABLE}
+        WHERE region = 'EU'
+        GROUP BY 1, 2
+        HAVING parts IS NOT NULL AND total IS NOT NULL
+        """
+    ).fetchall()
+    split_bad = [
+        {"period": str(p), "metric": m, "parts": round(a, 4), "total": round(b, 4)}
+        for p, m, a, b in split_rows if abs(a - b) > max(abs(b) * 0.001, 1e-9)
+    ]
+    checks["segment_sum_matches_total"] = {
+        "pairs": len(split_rows), "mismatch": split_bad,
+        "note": "pairs=0 表示该表没有分项/合计并存的口径，无从勾稽（不是 PASS 依据）",
+        "pass": not split_bad,
+    }
+    ok = ok and checks["segment_sum_matches_total"]["pass"]
+
+    # 累计不减 + 新增 ≤ 累计
+    cum_bad = []
+    for t, cum, added in ((ESS_TABLE, "cum_power", "added_power"),
+                          (ESS_TABLE, "cum_energy", "added_energy")):
+        rows = con.execute(
+            f"""
+            SELECT region, segment, period, metric, value FROM {t}
+            WHERE metric IN (?, ?) ORDER BY region, segment, period
+            """
+            , [cum, added]).fetchall()
+        last: dict[tuple[str, str], float] = {}
+        for region, segment, period, metric, value in rows:
+            if metric == cum:
+                prev = last.get((region, segment))
+                if prev is not None and value < prev - 1e-9:
+                    cum_bad.append({"table": t, "region": region, "segment": segment,
+                                    "period": str(period), "prev": prev, "now": value})
+                last[(region, segment)] = value
+        added_rows = con.execute(
+            f"""
+            SELECT a.region, a.segment, a.period, a.value, c.value
+            FROM {t} a JOIN {t} c
+              ON c.region = a.region AND c.segment = a.segment AND c.period = a.period
+            WHERE a.metric = ? AND c.metric = ? AND a.value > c.value + 1e-9
+            """, [added, cum]).fetchall()
+        for region, segment, period, av, cv in added_rows:
+            cum_bad.append({"table": t, "region": region, "segment": segment,
+                            "period": str(period), "added": av, "cum": cv})
+    checks["cumulative_monotonic"] = {"violations": cum_bad, "pass": not cum_bad}
+    ok = ok and checks["cumulative_monotonic"]["pass"]
+
+    # 占比与分项不越界
+    share_bad = con.execute(
+        f"SELECT count(*) FROM {CV_TABLE} "
+        f"WHERE (metric = 'nev_share' AND (value < 0 OR value > 100)) "
+        f"   OR (metric IN ('sales','nev_sales','battery_gwh') AND value < 0)"
+    ).fetchone()[0]
+    over_nev = con.execute(
+        f"""
+        SELECT s.region, s.segment, s.period, s.value, n.value
+        FROM {CV_TABLE} s JOIN {CV_TABLE} n
+          ON n.region = s.region AND n.segment = s.segment AND n.period = s.period
+        WHERE s.metric = 'sales' AND n.metric = 'nev_sales' AND n.value > s.value + 1e-6
+        """
+    ).fetchall()
+    checks["share_within_bounds"] = {
+        "out_of_range": int(share_bad),
+        "nev_over_total": [{"region": r, "segment": g, "period": str(p),
+                            "sales": s, "nev": n} for r, g, p, s, n in over_nev],
+        "pass": int(share_bad) == 0 and not over_nev,
+    }
+    ok = ok and checks["share_within_bounds"]["pass"]
+
+    detail.update({"pass": ok, "regions": regions, "gaps": gaps, "checks": checks})
+    return ok, detail
+
+
 GATES = {
     "C1_rows_nonzero": c1_rows_nonzero,
     "C2_primary_key": c2_primary_key,
@@ -703,6 +931,7 @@ GATES = {
     "C7_freshness": c7_freshness,
     "C8_forecast": c8_forecast,
     "C9_load_diff": c9_load_diff,
+    "C10_region_axis": c10_region_axis,
 }
 
 
@@ -779,6 +1008,12 @@ def _summary(results: dict[str, Any]) -> dict[str, Any]:
                     ds for ds, v in (detail.get("snapshots") or {}).items()
                     if not v.get("pass")
                 ],
+            })
+        elif name == "C10_region_axis":
+            row.update({
+                "regions": detail.get("regions"),
+                "gaps": detail.get("gaps"),
+                "checks": {k: {"pass": v["pass"]} for k, v in detail.get("checks", {}).items()},
             })
         elif name == "C9_load_diff":
             row.update({

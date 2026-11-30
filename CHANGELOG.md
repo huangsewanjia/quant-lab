@@ -1,5 +1,33 @@
 # Changelog
 
+## 2026-11-30 · WORK-704 拼装线 P0：G02 区域储能装机 + G18 商用车电动化
+
+新增（第 1 批两条打通全链路）：
+
+- **两张拼装表**：`industry_ess_capacity_region`（G02）、`industry_cv_electrification`（G18），
+  主键 `(region, segment, period, freq, metric)`；`caliber` 存原始单位、换算系数与原文句子，
+  `snapshot_id` 指回 raw manifest 的 sha256 前 12 位。
+- **四个新 fetcher（实跑）**：`code/industry_fetch/fetch_nea_storage.py`（国家能源局发布会）、
+  `raw/industry_alt/eia860m_batteries/fetch.py`（EIA-860M 台账 → 美国电池新增/累计）、
+  `raw/industry_alt/emmes_editions/fetch.py`（EMMES 7.0–10.0 摘要）、
+  `raw/industry_alt/eurostat_cv/fetch.py`（Eurostat 新注册按能源类型）。
+- **装载**：`db/etl/industry.py` 加 5 个 Source（`nea_storage` / `eia860m_batteries` /
+  `emmes_editions` / `caam_cv` / `eurostat_cv`）与 5 个 transform；`Source` 新增可选
+  `path`（复用别的源 raw，如 `caam_cv` 读 `caam_auto_output`）与 `archive` 开关。
+- **目录回填**：`db.etl.industry catalog-state` 更新 `data_catalog`「我们现有」5 行并写
+  `industry_catalog_change`（原值/新值/原因/URL）。
+- **断档台账**：`industry_gap_ledger` + `db.etl.industry gap-ledger`；C10 对每个断档要求一行解释。
+- **质量闸**：新增 `C10_region_axis`（区域/指标/频率词表、时间轴连续或台账可解释、分项相加=合计、
+  累计不减、新增≤累计、占比不越界）；`TABLES` 去重（多源写同一表时按表数而非源数算覆盖率）。
+- **复跑**：`scripts/work704_rerun.sh` 一条命令抓取→装载→台账→10 闸；文档 `docs/industry-ingest-2026.md` §15。
+
+实测（2026-11-30 09:27 CST，一次完整装载）：ESS 170 行 / CV 273 行 / 断档台账 32 行 / 目录留痕 5 行；
+C1–C10 全 PASS；`pytest db/tests/` 273 项全过（新增 `db/tests/test_region_axis.py` 6 项）。
+
+未取到（不填估算）：日韩与东南亚储能、美国商用车、两端带电量、中国新能源商用车拆分、
+中国储能 2019–2022、美国并网队列（LBNL 403）、欧洲 2024 年度新增（EMMES 只给累计）——
+证据见文档 §15.6/§15.7。
+
 ## 2026-11-29 · WORK-585 返工（WORK-647 验收 3 项不达标）
 
 修复：
