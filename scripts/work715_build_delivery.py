@@ -224,7 +224,7 @@ figure{{margin:18px 0}} figcaption{{font-size:13px;color:var(--muted);margin-top
 """
 for kb, n, tagged, md10, cb, fb, ca, fa in kbs_rows:
     html += (f"<tr><td>{kb}</td><td class='n'>{n}</td><td class='n'>{bar(tagged,n)}</td>"
-             f"<td class='n'>{bar(md10,n,'#3b6ea5')}</td><td class='n'>{cb}</td>"
+             f"<td class='n'>{bar(md10,n,'#3b6ea5')}</td><td class='n'>{cb}（{pct(cb,n)}）</td>"
              f"<td class='n'>{bar(ca,n)}</td><td class='n'>{fa}</td></tr>")
 html += (f"<tr class='total'><td>合计</td><td class='n'>{tot_n}</td><td class='n'>{tot_tagged}</td>"
          f"<td class='n'>{tot_md}</td><td class='n'>{tot_cb}</td><td class='n'>{tot_ca}</td><td class='n'>{tot_fa}</td></tr>"
@@ -325,5 +325,6 @@ python3 scripts/work715_weknora_backfill.py verify --plan work715_plan.json --ou
 <p class="sub" style="margin-top:36px">生成时间 {now} · 数据源：WeKnora v0.9.0 REST（127.0.0.1:8080/api/v1）· 本文所有数字均可在同目录 JSON 与回读输出中复核。</p>
 </main></body></html>"""
 
+html = re.sub(r"`([^`<>]{1,80})`", r"<code>\1</code>", html)
 open(OUT, "w", encoding="utf-8").write(html)
 print("written", OUT, len(html), "bytes")
