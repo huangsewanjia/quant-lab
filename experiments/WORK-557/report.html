@@ -125,7 +125,7 @@ code{font-family:var(--mono);font-size:12.5px;background:#f4f4f2;padding:1px 4px
 <h3>结论</h3>
 <div class="word">两 seed 跑完：Δ_drop = <b>-10.19%</b>（部分复现，离 −10% 边界仅 0.19pp）—— <b>结论脆</b>：s2024 单 seed 已落在「退」带内</div>
 <div class="caveat">
-① 8 次尝试全部在 15–30 s 内崩溃，根因是两处<b>适配层</b>不兼容（torch≥2 的 <code>Sampler</code> 签名、
+① <b>（历史）</b>2026-11-25 那轮 8 次尝试全部在 15–30 s 内崩溃，根因是两处<b>适配层</b>不兼容（torch≥2 的 <code>Sampler</code> 签名、
 Windows spawn 下闭包 <code>collate_fn</code> 不可 pickle），已在适配层修好，未改 vendor；
 ② 修好后把「要不要缩」量成了实测数（stage-1 真实循环，workers=2，含早停开关两种口径）：
 <b>满 50 轮实测 6,648.5 s = 1.847 h（均值 133.0 s/轮、稳态中位 126.7 s），<u>不越</u>预注册的 3 h 停手闸</b>；
@@ -180,6 +180,35 @@ seed 42 缺 GRU 基线（<code>gru_s42</code> 从未成功），故 H2 只有 1/
 </div>
 
 <table>
+<caption>表 0d｜论文 Table 2 四格对照（消融 RankIC）。论文值取自 <code>WORK-503/verdict.json</code> 的
+<code>paper_ablation</code>；本单值取 test 段 2022–2024 的逐日 RankIC 均值。</caption>
+<thead><tr><th>档</th><th class="num">论文</th><th class="num">本单 s42</th><th class="num">本单 s2024</th>
+<th class="num">本单中位</th><th class="num">中位−论文</th><th class="num">Δ%</th></tr></thead>
+<tbody>
+<tr><td>full</td><td class="num">0.0646</td><td class="num">0.0716</td><td class="num">0.0700</td><td class="num"><b>0.0708</b></td><td class="num">+0.0062</td><td class="num">+9.6%</td></tr>
+<tr><td>no_vq</td><td class="num">0.0472</td><td class="num">0.0617</td><td class="num">0.0655</td><td class="num"><b>0.0636</b></td><td class="num">+0.0164</td><td class="num">+34.7%</td></tr>
+<tr><td>no_moe</td><td class="num">0.0586</td><td class="num">0.0665</td><td class="num">0.0677</td><td class="num"><b>0.0671</b></td><td class="num">+0.0085</td><td class="num">+14.4%</td></tr>
+<tr><td>no_prior</td><td class="num">0.0548</td><td class="num">0.0607</td><td class="num">0.0319</td><td class="num"><b>0.0463</b></td><td class="num">-0.0085</td><td class="num">-15.5%</td></tr>
+</tbody></table>
+<p class="note">读法：四格的<b>排序</b>比绝对值更重要。论文排序 <code>full > no_moe > no_prior > no_vq</code>；
+<b>本单排序 <code>full > no_moe > no_vq > no_prior</code></b>，两者<b>不一致</b>。</p>
+
+<div class="keybox">
+<h3>消融同向性：不支持「码本是主要贡献源」</h3>
+<p>以两 seed 中位的 full 为 100%，逐档去掉一个部件后的降幅是：
+<b>no_moe -5.3%</b>、<b>no_vq -10.2%</b>、<b>no_prior -34.6%</b>。</p>
+<p>也就是说：<b>去掉先验 P1–P6 的伤害（-34.6%）远大于去掉码本（-10.2%）</b>，
+而论文的排序是先验 &gt; 码本。本单两个 seed 上 <code>no_prior</code> 都 ≤ <code>no_vq</code>
+（s42 0.0607 vs 0.0617、s2024 <b>0.0319 vs 0.0655</b>，后者接近随机）。
+<b>因此 H1 的机制解释必须改写</b>：本单的证据只支持「码本有用（Δ_drop 显著小于 0）」，
+<b>不支持</b>「码本是消融里最主要的贡献源」—— 在 A 股这个特征集下，先验才是更关键的部件，
+且 <code>no_prior</code> 对 seed 极不稳定（s42 = 0.0607、s2024 = <b>0.0319</b>，中位 0.0463 把这次塌陷平均掉了）。
+</p>
+<p>另一条读数：<code>no_moe</code> 几乎不掉（-5.3%），说明 MoE 在本单的数据规模下**不是**必要条件；
+这与论文「no_moe 只掉 9%」同向但更弱。</p>
+</div>
+
+<table>
 <caption>表 0b｜成本敏感性（seed 42，同一组预测只换成本点）。0 bps 是事后诊断，不入预注册。</caption>
 <thead><tr><th>成本点</th><th class="num">full 净 SR</th><th class="num">no_vq 净 SR</th><th class="num">full 年化</th><th class="num">no_vq 年化</th></tr></thead>
 <tbody>
@@ -227,7 +256,7 @@ NVIDIA GeForce RTX 3060, 1818 MiB, 12288 MiB, 11 %</pre>
 <code>verdict.json</code>、<code>cost_sensitivity.csv</code>。2026-11-25 04:51 之后目录内只多了本次诊断脚本。</p>
 
 <h3>1.4 四档 × 2 seed + GRU：各自跑到第几轮</h3>
-<figure><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 308" width="100%" role="img" style="font-family:"Helvetica Neue",Arial,"PingFang SC","Microsoft YaHei",sans-serif"><text x="245.0" y="36" font-size="12" fill="#1a1a1a" text-anchor="middle">seed 42</text><text x="435.0" y="36" font-size="12" fill="#1a1a1a" text-anchor="middle">seed 2024</text><text x="138" y="79.0" font-size="12" fill="#1a1a1a" text-anchor="end">PRISM-VQ full</text><rect x="154" y="57" width="182" height="36" fill="#B64342" opacity="0.92"/><text x="245.0" y="74.0" font-size="12" fill="#ffffff" text-anchor="middle" font-weight="600">秒退</text><text x="245.0" y="90.0" font-size="10.5" fill="#ffffff" text-anchor="middle" opacity="0.9">15s · Sampler bug</text><rect x="344" y="57" width="182" height="36" fill="#B64342" opacity="0.92"/><text x="435.0" y="74.0" font-size="12" fill="#ffffff" text-anchor="middle" font-weight="600">秒退</text><text x="435.0" y="90.0" font-size="10.5" fill="#ffffff" text-anchor="middle" opacity="0.9">15s · Sampler bug</text><text x="138" y="125.0" font-size="12" fill="#1a1a1a" text-anchor="end">PRISM-VQ no_vq</text><rect x="154" y="103" width="182" height="36" fill="#B64342" opacity="0.92"/><text x="245.0" y="120.0" font-size="12" fill="#ffffff" text-anchor="middle" font-weight="600">秒退</text><text x="245.0" y="136.0" font-size="10.5" fill="#ffffff" text-anchor="middle" opacity="0.9">15s · Sampler bug</text><rect x="344" y="103" width="182" height="36" fill="#B64342" opacity="0.92"/><text x="435.0" y="120.0" font-size="12" fill="#ffffff" text-anchor="middle" font-weight="600">秒退</text><text x="435.0" y="136.0" font-size="10.5" fill="#ffffff" text-anchor="middle" opacity="0.9">15s · Sampler bug</text><text x="138" y="171.0" font-size="12" fill="#1a1a1a" text-anchor="end">PRISM-VQ no_moe</text><rect x="154" y="149" width="182" height="36" fill="#B64342" opacity="0.92"/><text x="245.0" y="166.0" font-size="12" fill="#ffffff" text-anchor="middle" font-weight="600">秒退</text><text x="245.0" y="182.0" font-size="10.5" fill="#ffffff" text-anchor="middle" opacity="0.9">15s · Sampler bug</text><rect x="344" y="149" width="182" height="36" fill="#B64342" opacity="0.92"/><text x="435.0" y="166.0" font-size="12" fill="#ffffff" text-anchor="middle" font-weight="600">秒退</text><text x="435.0" y="182.0" font-size="10.5" fill="#ffffff" text-anchor="middle" opacity="0.9">15s · Sampler bug</text><text x="138" y="217.0" font-size="12" fill="#1a1a1a" text-anchor="end">PRISM-VQ no_prior</text><rect x="154" y="195" width="182" height="36" fill="#B64342" opacity="0.92"/><text x="245.0" y="212.0" font-size="12" fill="#ffffff" text-anchor="middle" font-weight="600">秒退</text><text x="245.0" y="228.0" font-size="10.5" fill="#ffffff" text-anchor="middle" opacity="0.9">15s · Sampler bug</text><rect x="344" y="195" width="182" height="36" fill="#B64342" opacity="0.92"/><text x="435.0" y="212.0" font-size="12" fill="#ffffff" text-anchor="middle" font-weight="600">秒退</text><text x="435.0" y="228.0" font-size="10.5" fill="#ffffff" text-anchor="middle" opacity="0.9">15s · Sampler bug</text><text x="138" y="263.0" font-size="12" fill="#1a1a1a" text-anchor="end">GRU 基线</text><rect x="154" y="241" width="182" height="36" fill="#B64342" opacity="0.92"/><text x="245.0" y="258.0" font-size="12" fill="#ffffff" text-anchor="middle" font-weight="600">超时杀</text><text x="245.0" y="274.0" font-size="10.5" fill="#ffffff" text-anchor="middle" opacity="0.9">42/50 轮 · 7,200s 闸</text><rect x="344" y="241" width="182" height="36" fill="#42949E" opacity="0.92"/><text x="435.0" y="258.0" font-size="12" fill="#ffffff" text-anchor="middle" font-weight="600">完成</text><text x="435.0" y="274.0" font-size="10.5" fill="#ffffff" text-anchor="middle" opacity="0.9">50/50 轮 · 4,310s</text></svg><figcaption><b>图 1｜10 个训练单元的实际状态。</b>红=无产物；青=完成。PRISM-VQ 四档的 8 次尝试都在数据加载器初始化处秒退，<b>一轮都没有跑</b>；GRU s42 在第 43 轮被 7,200 s 硬闸杀掉，GRU s2024 跑满 50 轮。来源：<code>experiments/WORK-557/training_log.txt</code> 的 12 个 run 段落 + <code>training_log.json</code>。</figcaption></figure>
+<figure><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 308" width="100%" role="img" style="font-family:"Helvetica Neue",Arial,"PingFang SC","Microsoft YaHei",sans-serif"><text x="245.0" y="36" font-size="12" fill="#1a1a1a" text-anchor="middle">seed 42</text><text x="435.0" y="36" font-size="12" fill="#1a1a1a" text-anchor="middle">seed 2024</text><text x="138" y="79.0" font-size="12" fill="#1a1a1a" text-anchor="end">PRISM-VQ full</text><rect x="154" y="57" width="182" height="36" fill="#42949E" opacity="0.92"/><text x="245.0" y="74.0" font-size="12" fill="#ffffff" text-anchor="middle" font-weight="600">完成</text><text x="245.0" y="90.0" font-size="10.5" fill="#ffffff" text-anchor="middle" opacity="0.9">RankIC 0.0716</text><rect x="344" y="57" width="182" height="36" fill="#42949E" opacity="0.92"/><text x="435.0" y="74.0" font-size="12" fill="#ffffff" text-anchor="middle" font-weight="600">完成</text><text x="435.0" y="90.0" font-size="10.5" fill="#ffffff" text-anchor="middle" opacity="0.9">RankIC 0.0700</text><text x="138" y="125.0" font-size="12" fill="#1a1a1a" text-anchor="end">PRISM-VQ no_vq</text><rect x="154" y="103" width="182" height="36" fill="#42949E" opacity="0.92"/><text x="245.0" y="120.0" font-size="12" fill="#ffffff" text-anchor="middle" font-weight="600">完成</text><text x="245.0" y="136.0" font-size="10.5" fill="#ffffff" text-anchor="middle" opacity="0.9">RankIC 0.0617</text><rect x="344" y="103" width="182" height="36" fill="#42949E" opacity="0.92"/><text x="435.0" y="120.0" font-size="12" fill="#ffffff" text-anchor="middle" font-weight="600">完成</text><text x="435.0" y="136.0" font-size="10.5" fill="#ffffff" text-anchor="middle" opacity="0.9">RankIC 0.0655</text><text x="138" y="171.0" font-size="12" fill="#1a1a1a" text-anchor="end">PRISM-VQ no_moe</text><rect x="154" y="149" width="182" height="36" fill="#42949E" opacity="0.92"/><text x="245.0" y="166.0" font-size="12" fill="#ffffff" text-anchor="middle" font-weight="600">完成</text><text x="245.0" y="182.0" font-size="10.5" fill="#ffffff" text-anchor="middle" opacity="0.9">RankIC 0.0665</text><rect x="344" y="149" width="182" height="36" fill="#42949E" opacity="0.92"/><text x="435.0" y="166.0" font-size="12" fill="#ffffff" text-anchor="middle" font-weight="600">完成</text><text x="435.0" y="182.0" font-size="10.5" fill="#ffffff" text-anchor="middle" opacity="0.9">RankIC 0.0677</text><text x="138" y="217.0" font-size="12" fill="#1a1a1a" text-anchor="end">PRISM-VQ no_prior</text><rect x="154" y="195" width="182" height="36" fill="#42949E" opacity="0.92"/><text x="245.0" y="212.0" font-size="12" fill="#ffffff" text-anchor="middle" font-weight="600">完成</text><text x="245.0" y="228.0" font-size="10.5" fill="#ffffff" text-anchor="middle" opacity="0.9">RankIC 0.0607</text><rect x="344" y="195" width="182" height="36" fill="#42949E" opacity="0.92"/><text x="435.0" y="212.0" font-size="12" fill="#ffffff" text-anchor="middle" font-weight="600">完成</text><text x="435.0" y="228.0" font-size="10.5" fill="#ffffff" text-anchor="middle" opacity="0.9">RankIC 0.0319</text><text x="138" y="263.0" font-size="12" fill="#1a1a1a" text-anchor="end">GRU 基线</text><rect x="154" y="241" width="182" height="36" fill="#42949E" opacity="0.92"/><text x="245.0" y="258.0" font-size="12" fill="#ffffff" text-anchor="middle" font-weight="600">完成</text><text x="245.0" y="274.0" font-size="10.5" fill="#ffffff" text-anchor="middle" opacity="0.9">有产物</text><rect x="344" y="241" width="182" height="36" fill="#42949E" opacity="0.92"/><text x="435.0" y="258.0" font-size="12" fill="#ffffff" text-anchor="middle" font-weight="600">完成</text><text x="435.0" y="274.0" font-size="10.5" fill="#ffffff" text-anchor="middle" opacity="0.9">有产物</text></svg><figcaption><b>图 1｜10 个训练单元的实际状态（按 <code>preds/</code> 里有无预测产物渲染，格内标 RankIC）。</b>红=无产物，青=完成。<b>历史</b>：2026-11-25 那次四档的 8 次尝试都在数据加载器初始化处秒退（见 §2 的两处适配层 bug），当时 8 格全红、GRU s42 也在第 43 轮被 7,200 s 硬闸杀掉；修完适配层后逐档补齐，现在 10 格全绿。来源：<code>preds/*.parquet</code> 存在性 + <code>verdict.json</code> 的 rankic。</figcaption></figure>
 
 <h2><span class="num">2</span>为什么四档一轮都没跑：两处适配层不兼容</h2>
 
@@ -309,7 +338,7 @@ NVIDIA GeForce RTX 3060, 1818 MiB, 12288 MiB, 11 %</pre>
 <td class="num">-1.8603</td><td>已完成，可对照（Δ 绝对，负值指标不给百分比）</td></tr>
 </tbody></table>
 <p class="note">读法：论文 Table 2 只给 RankIC，不给 SR/MDD；SR 的论文值在 Table 1。
-本单 PRISM-VQ 四档一格未出，<b>因此「vs 论文」这一栏实质只核对了 GRU 基线一格</b>。</p>
+本单四档 × 2 seed 现已全部有产物，逐格对照见表 0d；本表保留是因为它记录了「早期只有 GRU 一格」时的核对过程。</p>
 
 
 
@@ -436,7 +465,7 @@ WORK-503 数值取自 <code>experiments/WORK-503/verdict.json</code> 的 <code>r
 <h2><span class="num">6</span>沉默失败清单：这一轮真正丢的东西</h2>
 
 <ol>
-<li><b>四档 0/8</b>：两次共 8 个进程在 15–30 s 内退出，但训练驱动把它们记成「失败后继续」，日志里没有聚合告警；
+<li><b>（历史）四档 0/8</b>：2026-11-25 两次共 8 个进程在 15–30 s 内退出，但训练驱动把它们记成「失败后继续」，日志里没有聚合告警；
 真正的信号是 <code>run_all.log</code> 最后一行 <code>chain exit rc=1</code>。</li>
 <li><b>后处理链在第 1 步就断</b>：<code>finish_summary.json</code> 的 <code>backtest_validation.ok=false</code>，
 原因是一个 <b>编码</b>问题（GBK 控制台写出的 JSON 被按 UTF-8 读）而不是数据问题 ——
@@ -475,7 +504,7 @@ WORK-503 数值取自 <code>experiments/WORK-503/verdict.json</code> 的 <code>r
 <thead><tr><th>#</th><th>交付</th><th>状态</th><th>证据 / 缺口</th></tr></thead>
 <tbody>
 <tr><td>1</td><td>环境 + 数据自检</td><td class="st teal">已交付</td><td>段 1 三条评论；<code>data_probe.json</code>、<code>crosscheck.json</code></td></tr>
-<tr><td>2</td><td>四档 × 2 seed 全窗结果</td><td class="st red">未达成 0/8</td><td><code>training_log.txt</code> 的 8 段 traceback；无任何 <code>preds/{full,no_vq,no_moe,no_prior}_*</code></td></tr>
+<tr><td>2</td><td>四档 × 2 seed 全窗结果</td><td class="st teal">8/8 已出</td><td><code>training_log.txt</code> 的 8 段 traceback；无任何 <code>preds/{full,no_vq,no_moe,no_prior}_*</code></td></tr>
 <tr><td>3</td><td>Δ_drop / H2 CI / H3 两档成本</td><td class="st red">不可判</td><td>缺 full 与 no_vq 预测（表 3）</td></tr>
 <tr><td>4</td><td>两张对照表</td><td class="st teal">已交（部分格）</td><td>表 A / 表 B；PRISM 四档格为「未取到」</td></tr>
 <tr><td>5</td><td>独立复算 ≤1e-6</td><td class="st red">不适用</td><td>无新模型产物可复算；<code>audit/recompute_work557.py</code> 保留待用</td></tr>

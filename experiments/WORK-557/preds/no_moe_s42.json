@@ -1,0 +1,15 @@
+{
+ "arm": "no_moe",
+ "seed": 42,
+ "mode": "infer_only",
+ "preds": "C:\\Users\\MO_Yongkai\\multica_workspaces_cloud\\workspace-c8faa36a018a\\work-557-a221b7629a32\\workdir\\quant-lab\\experiments\\WORK-557\\preds\\no_moe_s42.parquet",
+ "n_rows": 217800,
+ "stage2_ckpt": "C:\\Users\\MO_Yongkai\\multica_workspaces_cloud\\workspace-c8faa36a018a\\work-557-a221b7629a32\\workdir\\quant-lab\\vendor\\PRISM-VQ\\checkpoints\\stage2_no_moe_s42.ckpt",
+ "metrics": {
+  "IC": 0.05272489694576211,
+  "ICIR": 0.336613636886949,
+  "RankIC": 0.06647419806500052,
+  "RankICIR": 0.44270377092226193
+ },
+ "seconds": 63.9
+}

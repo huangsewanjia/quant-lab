@@ -175,3 +175,16 @@ cd C:\Users\MO_Yongkai\multica_workspaces_cloud\workspace-c8faa36a018a\work-557-
 **为什么重跑前先补了 checkpoint**：第一次死在尾部（收尾段），当时脚本只在最后才写 parquet，**训练全白费**；
 现在 `work557_baseline.py` 在训练一结束就先落 `*_state.pt` + `*_train.json`，尾部再挂也能补推理。
 **停止 / 清理**：`schtasks /end /tn WORK557_gru42w`、`schtasks /delete /tn WORK557_gru42w /f`
+
+## 2026-11-30：整队补齐四档（no_moe / no_prior × 2 seed）
+
+| 计划任务 | 日志 | 墙钟 |
+|---|---|---|
+| `WORK557_fourw`（pythonw，顺序 4 档） | `logs/four_arms_w.log` | 09:07:25 起 → 11:33:09 完（2h26m） |
+| 逐档 | — | no_moe s42 09:07→09:44（37m）、no_moe s2024 09:44→10:28（44m）、no_prior s42 10:28→11:03（35m）、no_prior s2024 11:03→11:33（30m） |
+
+- **stage-1 全部复用**（vendor 与 REPO/checkpoints 下已有 `stage1_s42.pt` / `stage1_s2024.pt`，来自 full 的训练），
+  故四档都只跑 stage-2；日志里 `run_arms` 走的是 `elif args.arm != "no_vq": stage1 reused` 分支。
+- 四档**都没有落 preds**（与之前几档同一个尾部失败），已用 `work557_infer_only.py` 从
+  `vendor/PRISM-VQ/checkpoints/stage2_<arm>_s<seed>.ckpt` 补推理（各 ~40 s）。
+- 停止 / 清理：`schtasks /end /tn WORK557_fourw`、`schtasks /delete /tn WORK557_fourw /f`

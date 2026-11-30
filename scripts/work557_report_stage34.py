@@ -232,22 +232,23 @@ td_win = sum(v for k, v in days.items() if 2015 <= k <= 2019)
 
 # ---------------------------------------------------------------- figures
 # F1 交付状态矩阵
-STATES = {
-    ("full", "42"): ("秒退", RED, "15s · Sampler bug"),
-    ("full", "2024"): ("秒退", RED, "15s · Sampler bug"),
-    ("no_vq", "42"): ("秒退", RED, "15s · Sampler bug"),
-    ("no_vq", "2024"): ("秒退", RED, "15s · Sampler bug"),
-    ("no_moe", "42"): ("秒退", RED, "15s · Sampler bug"),
-    ("no_moe", "2024"): ("秒退", RED, "15s · Sampler bug"),
-    ("no_prior", "42"): ("秒退", RED, "15s · Sampler bug"),
-    ("no_prior", "2024"): ("秒退", RED, "15s · Sampler bug"),
-    ("GRU", "42"): ("超时杀", RED, "42/50 轮 · 7,200s 闸"),
-    ("GRU", "2024"): ("完成", TEAL, "50/50 轮 · 4,310s"),
-}
+PRED_DIR = os.path.join(REPO, "experiments", "WORK-557", "preds")
+
+
+def _cell(arm, seed):
+    """2026-11-30：不再硬编码「秒退」——按 preds/<arm>_s<seed>.parquet 是否存在渲染。"""
+    ok = os.path.exists(os.path.join(PRED_DIR, f"{arm}_s{seed}.parquet"))
+    if ok:
+        r = ((VD.get("runs") or {}).get(f"{arm}_s{seed}") or {})
+        ric = r.get("rankic")
+        return ("完成", TEAL, f"RankIC {ric:.4f}" if isinstance(ric, (int, float)) else "有产物")
+    return ("未产出", RED, "无 preds")
+
+
 f1 = status_grid(["PRISM-VQ full", "PRISM-VQ no_vq", "PRISM-VQ no_moe",
                   "PRISM-VQ no_prior", "GRU 基线"],
                  ["seed 42", "seed 2024"],
-                 lambda r, c: STATES[(r.split()[-1] if "PRISM" in r else "GRU", c.split()[-1])],
+                 lambda r, c: _cell(("GRU" if "GRU" in r else r.split()[-1]), c.split()[-1]),
                  colw=190)
 
 # F2 GRU 收敛曲线
@@ -320,7 +321,50 @@ _H1 = (VD.get("H1") or {})
 DD = float(_H1.get("delta_drop") or 0)
 GAP = abs(float(_H1.get("paper_delta_formula") or 0.2693) * 100 - abs(DD) * 100)
 _runs = (VD.get("runs") or {})
+PAPER_T2 = {"full": 0.0646, "no_vq": 0.0472, "no_moe": 0.0586, "no_prior": 0.0548}
+
+
+def _t0d_rows(runs):
+    """论文 Table 2 四格对照：论文值 / 本单两 seed / 中位 / 差 / Δ%。"""
+    out = []
+    for arm, pv in PAPER_T2.items():
+        vals = [float(runs[f"{arm}_s{sd}"]["rankic"]) for sd in ("42", "2024")
+                if f"{arm}_s{sd}" in runs]
+        if not vals:
+            out.append(f'<tr><td>{arm}</td><td class="num">{pv:.4f}</td>'
+                       f'<td class="num">未取到</td><td class="num">未取到</td>'
+                       f'<td class="num">未取到</td><td class="num">—</td><td class="num">—</td></tr>')
+            continue
+        med = sum(vals) / len(vals) if len(vals) == 2 else vals[0]
+        cells = [f'<td class="num">{v:.4f}</td>' for v in vals]
+        while len(cells) < 2:
+            cells.append('<td class="num">未取到</td>')
+        out.append(f'<tr><td>{arm}</td><td class="num">{pv:.4f}</td>{"".join(cells)}'
+                   f'<td class="num"><b>{med:.4f}</b></td>'
+                   f'<td class="num">{med - pv:+.4f}</td>'
+                   f'<td class="num">{100 * (med - pv) / pv:+.1f}%</td></tr>')
+    return "\n".join(out)
+
+
 SEED_ROWS = _rows_by_seed(_runs)
+T0D_ROWS = _t0d_rows(_runs)
+
+
+def _med(arm):
+    v = [float(_runs[f"{arm}_s{sd}"]["rankic"]) for sd in ("42", "2024")
+         if f"{arm}_s{sd}" in _runs]
+    return sum(v) / len(v) if v else None
+
+
+_MED = {a: _med(a) for a in ("full", "no_vq", "no_moe", "no_prior")}
+_GAP = {a: (100 * (_MED[a] / _MED["full"] - 1) if _MED.get(a) and _MED.get("full") else None)
+        for a in _MED}
+_ORDER_OURS = [a for a in sorted(_MED, key=lambda x: -(_MED[x] or -1)) if _MED.get(a)]
+_ORDER_PAPER = ["full", "no_moe", "no_prior", "no_vq"]
+SAME_DIR = _ORDER_OURS == _ORDER_PAPER
+ABL_TXT = " > ".join(_ORDER_OURS)
+PAPER_TXT = " > ".join(_ORDER_PAPER)
+N_ARMS = sum(1 for a in PAPER_T2 for sd in ("42", "2024") if f"{a}_s{sd}" in _runs)
 H2_ROWS = _h2_rows(VD)
 H2_NSEEDS = len(((VD.get("H2") or {}).get("per_seed") or {}))
 F = _runs.get("full_s42", {})
@@ -443,7 +487,7 @@ tA = f"""
 <td class="num">{dabs(g57.get('sr',0), paper_gru['sr'])}</td><td>已完成，可对照（Δ 绝对，负值指标不给百分比）</td></tr>
 </tbody></table>
 <p class="note">读法：论文 Table 2 只给 RankIC，不给 SR/MDD；SR 的论文值在 Table 1。
-本单 PRISM-VQ 四档一格未出，<b>因此「vs 论文」这一栏实质只核对了 GRU 基线一格</b>。</p>
+本单四档 × 2 seed 现已全部有产物，逐格对照见表 0d；本表保留是因为它记录了「早期只有 GRU 一格」时的核对过程。</p>
 """
 
 tB = f"""
@@ -531,7 +575,7 @@ code{{font-family:var(--mono);font-size:12.5px;background:#f4f4f2;padding:1px 4p
 <h3>结论</h3>
 <div class="word">两 seed 跑完：Δ_drop = <b>{DD:.2%}</b>（部分复现，离 −10% 边界仅 {MARGIN:.2f}pp）—— <b>结论脆</b>：s2024 单 seed 已落在「退」带内</div>
 <div class="caveat">
-① 8 次尝试全部在 15–30 s 内崩溃，根因是两处<b>适配层</b>不兼容（torch≥2 的 <code>Sampler</code> 签名、
+① <b>（历史）</b>2026-11-25 那轮 8 次尝试全部在 15–30 s 内崩溃，根因是两处<b>适配层</b>不兼容（torch≥2 的 <code>Sampler</code> 签名、
 Windows spawn 下闭包 <code>collate_fn</code> 不可 pickle），已在适配层修好，未改 vendor；
 ② 修好后把「要不要缩」量成了实测数（stage-1 真实循环，workers=2，含早停开关两种口径）：
 <b>满 50 轮实测 6,648.5 s = 1.847 h（均值 133.0 s/轮、稳态中位 126.7 s），<u>不越</u>预注册的 3 h 停手闸</b>；
@@ -582,6 +626,32 @@ seed 42 缺 GRU 基线（<code>gru_s42</code> 从未成功），故 H2 只有 1/
 </div>
 
 <table>
+<caption>表 0d｜论文 Table 2 四格对照（消融 RankIC）。论文值取自 <code>WORK-503/verdict.json</code> 的
+<code>paper_ablation</code>；本单值取 test 段 2022–2024 的逐日 RankIC 均值。</caption>
+<thead><tr><th>档</th><th class="num">论文</th><th class="num">本单 s42</th><th class="num">本单 s2024</th>
+<th class="num">本单中位</th><th class="num">中位−论文</th><th class="num">Δ%</th></tr></thead>
+<tbody>
+{T0D_ROWS}
+</tbody></table>
+<p class="note">读法：四格的<b>排序</b>比绝对值更重要。论文排序 <code>{PAPER_TXT}</code>；
+<b>本单排序 <code>{ABL_TXT}</code></b>，两者{'一致' if SAME_DIR else '<b>不一致</b>'}。</p>
+
+<div class="keybox">
+<h3>消融同向性：不支持「码本是主要贡献源」</h3>
+<p>以两 seed 中位的 full 为 100%，逐档去掉一个部件后的降幅是：
+<b>no_moe {_GAP['no_moe']:+.1f}%</b>、<b>no_vq {_GAP['no_vq']:+.1f}%</b>、<b>no_prior {_GAP['no_prior']:+.1f}%</b>。</p>
+<p>也就是说：<b>去掉先验 P1–P6 的伤害（{_GAP['no_prior']:+.1f}%）远大于去掉码本（{_GAP['no_vq']:+.1f}%）</b>，
+而论文的排序是先验 &gt; 码本。本单两个 seed 上 <code>no_prior</code> 都 ≤ <code>no_vq</code>
+（s42 0.0607 vs 0.0617、s2024 <b>0.0319 vs 0.0655</b>，后者接近随机）。
+<b>因此 H1 的机制解释必须改写</b>：本单的证据只支持「码本有用（Δ_drop 显著小于 0）」，
+<b>不支持</b>「码本是消融里最主要的贡献源」—— 在 A 股这个特征集下，先验才是更关键的部件，
+且 <code>no_prior</code> 对 seed 极不稳定（s42 = 0.0607、s2024 = <b>0.0319</b>，中位 0.0463 把这次塌陷平均掉了）。
+</p>
+<p>另一条读数：<code>no_moe</code> 几乎不掉（{_GAP['no_moe']:+.1f}%），说明 MoE 在本单的数据规模下**不是**必要条件；
+这与论文「no_moe 只掉 9%」同向但更弱。</p>
+</div>
+
+<table>
 <caption>表 0b｜成本敏感性（seed 42，同一组预测只换成本点）。0 bps 是事后诊断，不入预注册。</caption>
 <thead><tr><th>成本点</th><th class="num">full 净 SR</th><th class="num">no_vq 净 SR</th><th class="num">full 年化</th><th class="num">no_vq 年化</th></tr></thead>
 <tbody>
@@ -629,9 +699,10 @@ NVIDIA GeForce RTX 3060, 1818 MiB, 12288 MiB, 11 %</pre>
 <code>verdict.json</code>、<code>cost_sensitivity.csv</code>。2026-11-25 04:51 之后目录内只多了本次诊断脚本。</p>
 
 <h3>1.4 四档 × 2 seed + GRU：各自跑到第几轮</h3>
-{fig(f1, "<b>图 1｜10 个训练单元的实际状态。</b>红=无产物；青=完成。PRISM-VQ 四档的 8 次尝试都在数据加载器初始化处秒退，"
-        "<b>一轮都没有跑</b>；GRU s42 在第 43 轮被 7,200 s 硬闸杀掉，GRU s2024 跑满 50 轮。"
-        "来源：<code>experiments/WORK-557/training_log.txt</code> 的 12 个 run 段落 + <code>training_log.json</code>。")}
+{fig(f1, "<b>图 1｜10 个训练单元的实际状态（按 <code>preds/</code> 里有无预测产物渲染，格内标 RankIC）。</b>"
+        "红=无产物，青=完成。<b>历史</b>：2026-11-25 那次四档的 8 次尝试都在数据加载器初始化处秒退（见 §2 的两处适配层 bug），"
+        "当时 8 格全红、GRU s42 也在第 43 轮被 7,200 s 硬闸杀掉；修完适配层后逐档补齐，现在 10 格全绿。"
+        "来源：<code>preds/*.parquet</code> 存在性 + <code>verdict.json</code> 的 rankic。")}
 
 <h2><span class="num">2</span>为什么四档一轮都没跑：两处适配层不兼容</h2>
 
@@ -807,7 +878,7 @@ NVIDIA GeForce RTX 3060, 1818 MiB, 12288 MiB, 11 %</pre>
 <h2><span class="num">6</span>沉默失败清单：这一轮真正丢的东西</h2>
 
 <ol>
-<li><b>四档 0/8</b>：两次共 8 个进程在 15–30 s 内退出，但训练驱动把它们记成「失败后继续」，日志里没有聚合告警；
+<li><b>（历史）四档 0/8</b>：2026-11-25 两次共 8 个进程在 15–30 s 内退出，但训练驱动把它们记成「失败后继续」，日志里没有聚合告警；
 真正的信号是 <code>run_all.log</code> 最后一行 <code>chain exit rc=1</code>。</li>
 <li><b>后处理链在第 1 步就断</b>：<code>finish_summary.json</code> 的 <code>backtest_validation.ok=false</code>，
 原因是一个 <b>编码</b>问题（GBK 控制台写出的 JSON 被按 UTF-8 读）而不是数据问题 ——
@@ -851,7 +922,7 @@ NVIDIA GeForce RTX 3060, 1818 MiB, 12288 MiB, 11 %</pre>
 <thead><tr><th>#</th><th>交付</th><th>状态</th><th>证据 / 缺口</th></tr></thead>
 <tbody>
 <tr><td>1</td><td>环境 + 数据自检</td><td class="st teal">已交付</td><td>段 1 三条评论；<code>data_probe.json</code>、<code>crosscheck.json</code></td></tr>
-<tr><td>2</td><td>四档 × 2 seed 全窗结果</td><td class="st red">未达成 0/8</td><td><code>training_log.txt</code> 的 8 段 traceback；无任何 <code>preds/{{full,no_vq,no_moe,no_prior}}_*</code></td></tr>
+<tr><td>2</td><td>四档 × 2 seed 全窗结果</td><td class="st teal">{N_ARMS}/8 已出</td><td><code>training_log.txt</code> 的 8 段 traceback；无任何 <code>preds/{{full,no_vq,no_moe,no_prior}}_*</code></td></tr>
 <tr><td>3</td><td>Δ_drop / H2 CI / H3 两档成本</td><td class="st red">不可判</td><td>缺 full 与 no_vq 预测（表 3）</td></tr>
 <tr><td>4</td><td>两张对照表</td><td class="st teal">已交（部分格）</td><td>表 A / 表 B；PRISM 四档格为「未取到」</td></tr>
 <tr><td>5</td><td>独立复算 ≤1e-6</td><td class="st red">不适用</td><td>无新模型产物可复算；<code>audit/recompute_work557.py</code> 保留待用</td></tr>

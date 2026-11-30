@@ -163,6 +163,170 @@
    "benchmark": "CSI300 指数（000300.SH，价格指数）"
   }
  },
+ "no_moe_s42": {
+  "rankic": 0.06647419806500052,
+  "rankicir": 0.44270377092226193,
+  "ar": -0.06997400293620393,
+  "mdd": 0.43747698214449915,
+  "sr": -0.35161329183783,
+  "turnover": 0.16682317256772977,
+  "turnover_both_sides": 0.33364634513545954,
+  "days": 725,
+  "mean_holdings": 29.82896551724138,
+  "mean_cash_weight": 0.031770513962272984,
+  "n_trades": 11185,
+  "violation": "",
+  "alpha_equal_weight": {
+   "n_days": 725,
+   "excess_annualized": 0.020112432910020232,
+   "information_ratio": 0.012166458990588677,
+   "tracking_error": 0.006559940058826254,
+   "bench_annualized": -0.0713371359550329,
+   "port_annualized": -0.05122470304501265,
+   "benchmark": "PIT 名单等权（自建）"
+  },
+  "alpha_cap_weighted": {
+   "n_days": 725,
+   "excess_annualized": -0.09809556944405189,
+   "information_ratio": -0.052241379880939784,
+   "tracking_error": 0.007451337112489169,
+   "bench_annualized": 0.0468708663990392,
+   "port_annualized": -0.05122470304501265,
+   "benchmark": "PIT 名单总市值加权（自建；非指数口径，指数为自由流通市值加权）"
+  },
+  "alpha_index": {
+   "n_days": 725,
+   "excess_annualized": 0.00873034091494151,
+   "information_ratio": 0.005056931038472917,
+   "tracking_error": 0.006850836943663052,
+   "bench_annualized": -0.05995504395995416,
+   "port_annualized": -0.05122470304501265,
+   "benchmark": "CSI300 指数（000300.SH，价格指数）"
+  }
+ },
+ "no_moe_s2024": {
+  "rankic": 0.06765394172135183,
+  "rankicir": 0.4840770960043385,
+  "ar": -0.017087153529489196,
+  "mdd": 0.29367398537605693,
+  "sr": -0.09686251040984044,
+  "turnover": 0.16673160785229024,
+  "turnover_both_sides": 0.3334632157045805,
+  "days": 725,
+  "mean_holdings": 29.783448275862067,
+  "mean_cash_weight": 0.025465651686905563,
+  "n_trades": 11766,
+  "violation": "",
+  "alpha_equal_weight": {
+   "n_days": 725,
+   "excess_annualized": 0.0699254569509427,
+   "information_ratio": 0.046784779421523814,
+   "tracking_error": 0.005931030892065978,
+   "bench_annualized": -0.0713371359550329,
+   "port_annualized": -0.0014116790040901855,
+   "benchmark": "PIT 名单等权（自建）"
+  },
+  "alpha_cap_weighted": {
+   "n_days": 725,
+   "excess_annualized": -0.04828254540312941,
+   "information_ratio": -0.03438223346980329,
+   "tracking_error": 0.005572569989138254,
+   "bench_annualized": 0.0468708663990392,
+   "port_annualized": -0.0014116790040901855,
+   "benchmark": "PIT 名单总市值加权（自建；非指数口径，指数为自由流通市值加权）"
+  },
+  "alpha_index": {
+   "n_days": 725,
+   "excess_annualized": 0.05854336495586397,
+   "information_ratio": 0.04067939138104642,
+   "tracking_error": 0.0057108755174073,
+   "bench_annualized": -0.05995504395995416,
+   "port_annualized": -0.0014116790040901855,
+   "benchmark": "CSI300 指数（000300.SH，价格指数）"
+  }
+ },
+ "no_prior_s42": {
+  "rankic": 0.06065482730013711,
+  "rankicir": 0.3882618172949135,
+  "ar": -0.024040957062108403,
+  "mdd": 0.35226121712842695,
+  "sr": -0.1352068605679523,
+  "turnover": 0.16680793199757138,
+  "turnover_both_sides": 0.33361586399514276,
+  "days": 725,
+  "mean_holdings": 29.838620689655173,
+  "mean_cash_weight": 0.025441937591531186,
+  "n_trades": 11707,
+  "violation": "",
+  "alpha_equal_weight": {
+   "n_days": 725,
+   "excess_annualized": 0.0632147768641952,
+   "information_ratio": 0.03556990438624849,
+   "tracking_error": 0.007052374569795373,
+   "bench_annualized": -0.0713371359550329,
+   "port_annualized": -0.008122359090837675,
+   "benchmark": "PIT 名单等权（自建）"
+  },
+  "alpha_cap_weighted": {
+   "n_days": 725,
+   "excess_annualized": -0.054993225489876896,
+   "information_ratio": -0.03345088806965926,
+   "tracking_error": 0.006523805431498435,
+   "bench_annualized": 0.0468708663990392,
+   "port_annualized": -0.008122359090837675,
+   "benchmark": "PIT 名单总市值加权（自建；非指数口径，指数为自由流通市值加权）"
+  },
+  "alpha_index": {
+   "n_days": 725,
+   "excess_annualized": 0.051832684869116484,
+   "information_ratio": 0.03066878788494067,
+   "tracking_error": 0.006706664058220794,
+   "bench_annualized": -0.05995504395995416,
+   "port_annualized": -0.008122359090837675,
+   "benchmark": "CSI300 指数（000300.SH，价格指数）"
+  }
+ },
+ "no_prior_s2024": {
+  "rankic": 0.03192332109553193,
+  "rankicir": 0.2386669370106079,
+  "ar": -0.07385726289319039,
+  "mdd": 0.37105074511574043,
+  "sr": -0.45998200129502786,
+  "turnover": 0.1668919537301705,
+  "turnover_both_sides": 0.333783907460341,
+  "days": 725,
+  "mean_holdings": 29.838620689655173,
+  "mean_cash_weight": 0.019051556761295378,
+  "n_trades": 12857,
+  "violation": "",
+  "alpha_equal_weight": {
+   "n_days": 725,
+   "excess_annualized": 0.008544149353479987,
+   "information_ratio": 0.005212128221917188,
+   "tracking_error": 0.006505088350422443,
+   "bench_annualized": -0.0713371359550329,
+   "port_annualized": -0.06279298660155287,
+   "benchmark": "PIT 名单等权（自建）"
+  },
+  "alpha_cap_weighted": {
+   "n_days": 725,
+   "excess_annualized": -0.10966385300059209,
+   "information_ratio": -0.08419224641565065,
+   "tracking_error": 0.0051688134997039835,
+   "bench_annualized": 0.0468708663990392,
+   "port_annualized": -0.06279298660155287,
+   "benchmark": "PIT 名单总市值加权（自建；非指数口径，指数为自由流通市值加权）"
+  },
+  "alpha_index": {
+   "n_days": 725,
+   "excess_annualized": -0.0028379426415987194,
+   "information_ratio": -0.0019519847717800098,
+   "tracking_error": 0.005769346826887268,
+   "bench_annualized": -0.05995504395995416,
+   "port_annualized": -0.06279298660155287,
+   "benchmark": "CSI300 指数（000300.SH，价格指数）"
+  }
+ },
  "gru_s42": {
   "rankic": 0.04973297163591559,
   "rankicir": 0.358598921425255,

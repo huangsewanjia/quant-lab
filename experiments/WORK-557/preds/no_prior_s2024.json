@@ -1,0 +1,15 @@
+{
+ "arm": "no_prior",
+ "seed": 2024,
+ "mode": "infer_only",
+ "preds": "C:\\Users\\MO_Yongkai\\multica_workspaces_cloud\\workspace-c8faa36a018a\\work-557-a221b7629a32\\workdir\\quant-lab\\experiments\\WORK-557\\preds\\no_prior_s2024.parquet",
+ "n_rows": 217800,
+ "stage2_ckpt": "C:\\Users\\MO_Yongkai\\multica_workspaces_cloud\\workspace-c8faa36a018a\\work-557-a221b7629a32\\workdir\\quant-lab\\vendor\\PRISM-VQ\\checkpoints\\stage2_no_prior_s2024.ckpt",
+ "metrics": {
+  "IC": 0.025067374722021304,
+  "ICIR": 0.2020069711563349,
+  "RankIC": 0.03192332109553193,
+  "RankICIR": 0.2386669370106079
+ },
+ "seconds": 35.3
+}
