@@ -4,8 +4,8 @@
     "snapshot": [
       {
         "path": "experiments/WORK-714/products/panel_monthly.parquet",
-        "sha256": "c94a3eac27be73e24acccdb908f059ba2c89b5ccd512ee3cab7d2af54495c0a2",
-        "bytes": 42359708,
+        "sha256": "6376ac1a8688666ec89707bf6428e511ce0c22a2e634110280b0103ec9f0b484",
+        "bytes": 42352301,
         "rows": 792881,
         "codes": 5887,
         "months": 251,
@@ -15,22 +15,22 @@
         ]
       }
     ],
-    "panel_sha256": "c94a3eac27be73e24acccdb908f059ba2c89b5ccd512ee3cab7d2af54495c0a2",
+    "panel_sha256": "6376ac1a8688666ec89707bf6428e511ce0c22a2e634110280b0103ec9f0b484",
     "audit_script": "audit/recompute_work714.py",
     "imports_modeling_module": false
   },
   "checks": [
     {
       "id": "42:A1_r",
-      "recomputed": 0.9817337777197415,
-      "reported": 0.9817337777197415,
+      "recomputed": 0.9383997494783753,
+      "reported": 0.9383997494783753,
       "rel_diff": 0.0,
       "pass": true
     },
     {
       "id": "42:A1_slope",
-      "recomputed": 1.04618946621184,
-      "reported": 1.04618946621184,
+      "recomputed": 0.9460357263112769,
+      "reported": 0.9460357263112769,
       "rel_diff": 0.0,
       "pass": true
     },
@@ -42,58 +42,93 @@
       "pass": true
     },
     {
+      "id": "42:A1eq_r",
+      "recomputed": 0.9811523981924103,
+      "reported": 0.9811523981924103,
+      "rel_diff": 0.0,
+      "pass": true
+    },
+    {
+      "id": "42:A1eq_slope",
+      "recomputed": 1.0485694279838305,
+      "reported": 1.0485694279838305,
+      "rel_diff": 0.0,
+      "pass": true
+    },
+    {
+      "id": "42:A8_turnover_rebuild_base",
+      "value": 8.536724853994752e-16,
+      "pass": true
+    },
+    {
+      "id": "42:A8_turnover_rebuild_eq",
+      "value": 0.0,
+      "pass": true
+    },
+    {
       "id": "42:A2_sr_le1",
-      "recomputed": 0.8198632868001741,
-      "reported": 0.8198632868001741,
+      "recomputed": 0.8301947292379706,
+      "reported": 0.8301947292379706,
       "rel_diff": 0.0,
       "pass": true
     },
     {
       "id": "42:A2_sr_le2",
-      "recomputed": 0.9516275867154043,
-      "reported": 0.9516275867154043,
+      "recomputed": 0.9718998256156615,
+      "reported": 0.9718998256156615,
       "rel_diff": 0.0,
       "pass": true
     },
     {
       "id": "42:A2_delta",
-      "recomputed": 0.1317642999152302,
-      "reported": 0.1317642999152302,
+      "recomputed": 0.1417050963776909,
+      "reported": 0.1417050963776909,
       "rel_diff": 0.0,
       "pass": true
     },
     {
       "id": "42:A2_t",
-      "recomputed": 1.2843441031360225,
-      "reported": 1.2843441031360225,
+      "recomputed": 1.0463972196850082,
+      "reported": 1.0463972196850082,
       "rel_diff": 0.0,
       "pass": true
     },
     {
       "id": "42:A3_corr_order1",
-      "recomputed": 0.9990126339346516,
-      "reported": 0.9990126339346516,
+      "recomputed": 0.9991620640458898,
+      "reported": 0.9991620640458898,
       "rel_diff": 0.0,
       "pass": true
     },
     {
       "id": "42:A3_corr_order2",
-      "recomputed": 0.9984957342320238,
-      "reported": 0.9984957342320238,
+      "recomputed": 0.998848068215555,
+      "reported": 0.998848068215555,
       "rel_diff": 0.0,
       "pass": true
     },
     {
       "id": "42:A3_corr_order3",
-      "recomputed": 0.9980129488955419,
-      "reported": 0.9980129488955419,
+      "recomputed": 0.9986852945126425,
+      "reported": 0.9986852945126425,
       "rel_diff": 0.0,
       "pass": true
     },
     {
+      "id": "42:A6_daily_vs_monthly_max_abs_diff",
+      "value": 0.011212544452335493,
+      "threshold": 0.02,
+      "pass": true
+    },
+    {
+      "id": "42:A7_parseval_max_rel_dev",
+      "value": 7.511135330849412e-15,
+      "pass": true
+    },
+    {
       "id": "42:A5_share_order1",
-      "recomputed": 0.7142857142857143,
-      "reported": 0.7142857142857143,
+      "recomputed": 0.8571428571428571,
+      "reported": 0.8571428571428571,
       "rel_diff": 0.0,
       "pass": true
     },
@@ -106,22 +141,22 @@
     },
     {
       "id": "42:A5_share_order3",
-      "recomputed": 0.2571428571428571,
-      "reported": 0.2571428571428571,
+      "recomputed": 0.2857142857142857,
+      "reported": 0.2857142857142857,
       "rel_diff": 0.0,
       "pass": true
     },
     {
       "id": "20261126:A1_r",
-      "recomputed": 0.981735566352235,
-      "reported": 0.981735566352235,
+      "recomputed": 0.9384044888497624,
+      "reported": 0.9384044888497624,
       "rel_diff": 0.0,
       "pass": true
     },
     {
       "id": "20261126:A1_slope",
-      "recomputed": 1.046140180048715,
-      "reported": 1.046140180048715,
+      "recomputed": 0.9459933290523056,
+      "reported": 0.9459933290523056,
       "rel_diff": 0.0,
       "pass": true
     },
@@ -133,58 +168,93 @@
       "pass": true
     },
     {
+      "id": "20261126:A1eq_r",
+      "recomputed": 0.9811538819736833,
+      "reported": 0.9811538819736833,
+      "rel_diff": 0.0,
+      "pass": true
+    },
+    {
+      "id": "20261126:A1eq_slope",
+      "recomputed": 1.04851858247414,
+      "reported": 1.04851858247414,
+      "rel_diff": 0.0,
+      "pass": true
+    },
+    {
+      "id": "20261126:A8_turnover_rebuild_base",
+      "value": 1.384036392878154e-15,
+      "pass": true
+    },
+    {
+      "id": "20261126:A8_turnover_rebuild_eq",
+      "value": 0.0,
+      "pass": true
+    },
+    {
       "id": "20261126:A2_sr_le1",
-      "recomputed": 0.8198021975710637,
-      "reported": 0.8198021975710637,
+      "recomputed": 0.8299994362201653,
+      "reported": 0.8299994362201653,
       "rel_diff": 0.0,
       "pass": true
     },
     {
       "id": "20261126:A2_sr_le2",
-      "recomputed": 0.9515772915401622,
-      "reported": 0.9515772915401622,
+      "recomputed": 0.9718187816053853,
+      "reported": 0.9718187816053853,
       "rel_diff": 0.0,
       "pass": true
     },
     {
       "id": "20261126:A2_delta",
-      "recomputed": 0.1317750939690986,
-      "reported": 0.1317750939690986,
+      "recomputed": 0.14181934538522,
+      "reported": 0.14181934538522,
       "rel_diff": 0.0,
       "pass": true
     },
     {
       "id": "20261126:A2_t",
-      "recomputed": 1.2854021757667293,
-      "reported": 1.2854021757667293,
+      "recomputed": 1.049798698443244,
+      "reported": 1.049798698443244,
       "rel_diff": 0.0,
       "pass": true
     },
     {
       "id": "20261126:A3_corr_order1",
-      "recomputed": 0.9990132593669293,
-      "reported": 0.9990132593669293,
+      "recomputed": 0.999162326395191,
+      "reported": 0.999162326395191,
       "rel_diff": 0.0,
       "pass": true
     },
     {
       "id": "20261126:A3_corr_order2",
-      "recomputed": 0.9984969251516101,
-      "reported": 0.9984969251516101,
+      "recomputed": 0.998848874592723,
+      "reported": 0.998848874592723,
       "rel_diff": 0.0,
       "pass": true
     },
     {
       "id": "20261126:A3_corr_order3",
-      "recomputed": 0.9980150576093236,
-      "reported": 0.9980150576093236,
+      "recomputed": 0.9986867738531677,
+      "reported": 0.9986867738531677,
       "rel_diff": 0.0,
       "pass": true
     },
     {
+      "id": "20261126:A6_daily_vs_monthly_max_abs_diff",
+      "value": 0.01121503951367997,
+      "threshold": 0.02,
+      "pass": true
+    },
+    {
+      "id": "20261126:A7_parseval_max_rel_dev",
+      "value": 5.67476616366943e-15,
+      "pass": true
+    },
+    {
       "id": "20261126:A5_share_order1",
-      "recomputed": 0.7142857142857143,
-      "reported": 0.7142857142857143,
+      "recomputed": 0.8571428571428571,
+      "reported": 0.8571428571428571,
       "rel_diff": 0.0,
       "pass": true
     },
@@ -197,8 +267,8 @@
     },
     {
       "id": "20261126:A5_share_order3",
-      "recomputed": 0.2571428571428571,
-      "reported": 0.2571428571428571,
+      "recomputed": 0.2857142857142857,
+      "reported": 0.2857142857142857,
       "rel_diff": 0.0,
       "pass": true
     },
@@ -211,5 +281,5 @@
   ],
   "flags": [],
   "verdict": "PASS",
-  "n_checks": 27
+  "n_checks": 39
 }

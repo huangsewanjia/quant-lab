@@ -1,0 +1,7 @@
+{
+  "seed": 42,
+  "daily_rows": 5091,
+  "max_abs_diff": 0.011212544452335493,
+  "mean_abs_diff": 0.0017950011798865996,
+  "n_month_portfolio": 252
+}

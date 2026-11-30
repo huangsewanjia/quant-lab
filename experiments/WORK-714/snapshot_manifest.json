@@ -12,8 +12,8 @@
   "files": [
     {
       "path": "experiments/WORK-714/products/panel_monthly.parquet",
-      "sha256": "c94a3eac27be73e24acccdb908f059ba2c89b5ccd512ee3cab7d2af54495c0a2",
-      "bytes": 42359708,
+      "sha256": "6376ac1a8688666ec89707bf6428e511ce0c22a2e634110280b0103ec9f0b484",
+      "bytes": 42352301,
       "rows": 792881,
       "codes": 5887,
       "months": 251,
@@ -28,6 +28,6 @@
     "suspended_stock_months": 28233,
     "limit_hit_stock_months": 20892,
     "roe_missing": 36642,
-    "assets_prev_missing": 84595
+    "assets_prev_missing": 84333
   }
 }
