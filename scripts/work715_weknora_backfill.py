@@ -332,7 +332,9 @@ def cmd_rollback(args):
         # 回读断言：tags 为空、custom_metadata 与备份一致
         for r in recs:
             st, b = wk.call("GET", f"/knowledge/{r['id']}")
-            d = (b.get("data") or {}) if st == 200 else {}
+            if st != 200:
+                raise SystemExit(f"rollback readback failed {r['id']}: HTTP {st} {b}")
+            d = b.get("data") or {}
             tags = [t["name"] for t in (d.get("tags") or [])]
             md = d.get("custom_metadata") or {}
             if tags or md != (r["custom_metadata"] or {}):

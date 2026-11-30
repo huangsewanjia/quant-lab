@@ -18,12 +18,20 @@ for kb in KBS:
     # 轮转取机构，保证跨机构
     orgs = sorted(by_org, key=lambda o: -len(by_org[o]))
     idx = 0
-    while len([p for p in picked if p["kb"] == kb]) < 6:
-        o = orgs[idx % len(orgs)]
-        cand = [r for r in by_org[o] if r not in picked]
-        if cand:
-            picked.append(cand[0])
-        idx += 1
+    got = 0
+    while got < 6 and orgs:
+        progressed = False
+        for _ in range(len(orgs)):
+            o = orgs[idx % len(orgs)]
+            idx += 1
+            cand = [r for r in by_org[o] if r not in picked]
+            if cand:
+                picked.append(cand[0])
+                got += 1
+                progressed = True
+                break
+        if not progressed:
+            break
 
 print("| # | 库 | 标题（截断） | 库内 tags | 库内 custom_metadata | 正文首部/原文核对 |")
 print("|---|---|---|---|---|---|")

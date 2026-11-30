@@ -99,10 +99,15 @@ for kb in KBS:
     idx = 0
     got = 0
     while got < 6 and orgs:
-        cand = [r for r in by_org[orgs[idx % len(orgs)]] if r not in picked]
-        if cand:
-            picked.append(cand[0]); got += 1
-        idx += 1
+        progressed = False
+        for _ in range(len(orgs)):
+            cand = [r for r in by_org[orgs[idx % len(orgs)]] if r not in picked]
+            idx += 1
+            if cand:
+                picked.append(cand[0]); got += 1; progressed = True
+                break
+        if not progressed:
+            break
 
 retry = {}
 for kb in KBS:
@@ -317,7 +322,7 @@ python3 scripts/work715_weknora_backfill.py verify --plan work715_plan.json --ou
 <ul>
 <li><b>report_meta 覆盖不全</b>：{tot_n-meta_hits} 篇未命中（主要境外投行），`report_meta_key` 写 null，不用标题猜；若要与结构化库互查，需先补这些报告的元数据。</li>
 <li><b>主题轴不拆分多主题</b>：跨主题报告按所在库给单一主题标签；如需多主题，需要改词表与库归属规则。</li>
-<li><b>摘要 failed {tot_fa} 篇</b>：本批已清零；平台侧 429/截断仍可能存在，后续新入库用 `work715_summary_retry.py` 低并发补刀。</li>
+<li><b>摘要 failed {tot_fa} 篇</b>：{'本批已清零' if tot_fa == 0 else '平台侧 429/截断导致'}；后续新入库用 `work715_summary_retry.py` 低并发补刀。</li>
 <li><b>政策 6 库只做了样板</b>：全量仍等待确认；当次 DB 合计约 7,100 篇 failed（政策·储能 309 篇中抽了 20 篇）。</li>
 <li><b>L1_public 为 0</b>：本批 390 篇没有一篇正文首部标 L1，词表保留该取值但不虚标。</li>
 </ul>
