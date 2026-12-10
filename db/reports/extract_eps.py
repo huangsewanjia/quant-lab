@@ -52,7 +52,7 @@ if __package__ in (None, ""):  # direct ``python db/reports/extract_eps.py``
 from db.reports.fetch_detail import DetailPaths, load_worklist  # noqa: E402
 from db.reports.fetch_em import Paths, read_json, write_json_atomic  # noqa: E402
 
-EXTRACT_VERSION = "2026-11-25-p1-extract"
+EXTRACT_VERSION = "2026-11-26-p1-extract-r2"
 FORBIDDEN_TABLES = ("report_meta", "consensus_eps", "rating_change")
 BLOCK_TAGS = {
     "p", "div", "br", "li", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6",

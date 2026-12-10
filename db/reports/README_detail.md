@@ -175,3 +175,53 @@ rm -rf /srv/share/quantdb/meta/reports/detail
 - 券商表述差异大（`EPS`/`每股收益`/`摊薄每股收益`/`归母每股收益`），规则覆盖不到时宁可空也不猜。
 - 抽取质量按抽样人工对照衡量，不宣称全量准确率。
 - 42,008 篇在「每日 ≤5,000、单 run ≤3,000、22:00–07:00」下不可能一夜跑完；按单 run 3,000 篇估算需约 14 个夜间批次，manifest 记进度、可断点续跑。
+
+---
+
+## 9. 阶段 1 全量结果（2026-12-10 收口）
+
+**口径**：应抽 42,008 篇（2023-01-01 ~ 2024-12-31 全市场，`worklist-full-2023-2024.jsonl`，sha256 `73869c12…29c19`）。抓取与抽取分离：抓取只是把详情页正文落盘，抽取可以随时离线重跑。
+
+| 项 | 值 | 复跑方式 |
+|---|---|---|
+| 应抓 | 42,008 | `wc -l meta/reports/detail/worklist-full-2023-2024.jsonl` |
+| 已抓成功 | **42,006（99.995%）** | `python db/reports/tools/coverage.py` |
+| 未抓成功 | **2**（均为 `captcha`，从未绕过验证码） | 同上，`log.by_class` |
+| 尝试次数 / 失败分类 | 42,038 = `ok` 42,006 + `captcha` 19 + `timeout` 11 + `schema-changed` 2 | 同上 |
+| 正文含 EPS | 19,539 篇（占可解析正文 41,938 篇的 **46.6%**） | `extract_eps.py extract` 输出 `stats.ok` |
+| 落表 | **55,693 行 / 19,539 篇** | `select count(*), count(distinct info_code) from report_eps_extracted` |
+| 提取器分布 | `text_range` 54,950 / `text_list` 693 / `text_single_year` 50 | `select extractor,count(*) ... group by 1` |
+| 置信度 | `rule` 55,643 / `nlp` 50 | `select confidence,count(*) ... group by 1` |
+| 财年分布 | 2023 10,753 / 2024 19,465 / 2025 17,872 / 2026 7,603 | `select fiscal_year,count(*) ... group by 1` |
+| 每篇值数 | 3 值 16,720 篇 / 2 值 2,714 篇 / 1 值 105 篇 | `select n,count(*) ... group by 1` |
+| `extract_version` | `2026-11-26-p1-extract-r2`（全表单一版本） | `select extract_version,count(*) ... group by 1` |
+
+**勾稽自检**（列相加 = 合计）：财年 10,753+19,465+17,872+7,603 = 55,693；置信度 55,643+50 = 55,693；提取器 54,950+693+50 = 55,693；每篇值数 16,720+2,714+105 = 19,539 篇；尝试 42,006+19+11+2 = 42,038。主键 `(info_code, fiscal_year)` 重复 0，`raw_text` 空值 0。
+
+**出处可回验**：`python db/reports/tools/spot_check.py --all` 对全部 55,693 行重算正文并核 `text[char_offset:char_offset+len(raw_text)] == raw_text` 且 `eps` 出现在该行：**55,693/55,693 通过，0 失败**（6.4 s）。
+
+**版本一致性**：收口重抽前先快照旧表（`pre-rebuild-20261210.json`，55,693 行），按最终规则全量重抽后比对 `changed 0 / missing 0 / new 0`，仅 `extract_version` 由 `2026-11-25-p1-extract` 统一改为 `2026-11-26-p1-extract-r2`。
+
+**工具**（只读，不联网）：
+
+| 工具 | 作用 |
+|---|---|
+| `db/reports/tools/coverage.py` | 从 `progress.jsonl` 折叠覆盖率/失败分类/窗口外计数；`--verify-disk` 抽查回查 `meta.json`。**0.4 s**，替代在 3.6 万篇下 >600 s 超时的 `fetch_detail.py stats` |
+| `db/reports/tools/spot_check.py` | 抽样或 `--all` 全量回验 `raw_text` 锚点与数值；`--sample 3` 给出可粘贴的原文对照 |
+
+**合规记录（如实）**：本单自己的 5 个夜间批（2026-11-25 ~ 12-01）共 15,106 次请求，**窗口外 0**。2026-12-04 ~ 12-10 有 14 个**非本单 cron 起的外部跑批**（`--window all --daily-cap 10000`，改动过的副本），其中 **15,485 次请求落在 22:00–07:00 之外**（12-04 4,999 / 12-05 5,209 / 12-09 2,640 / 12-10 2,637）。这批数据未按原红线产生，授权状态待用户确认；已在本单与父单如实登记，不做隐藏。
+
+**复跑命令**
+
+```bash
+export LIGHTPANDA_BIN=/srv/share/quantdb/staging/tools/lightpanda-1.0.5/lightpanda-x86_64-linux
+PY=/home/moyongkai/.venvs/quantdb/bin/python
+
+$PY db/reports/tools/coverage.py --verify-disk --sample 200     # 覆盖率 + 落盘抽查
+$PY db/reports/tools/spot_check.py --all                       # 全量出处回验
+$PY db/reports/extract_eps.py extract \
+  --worklist /srv/share/quantdb/meta/reports/detail/worklist-full-2023-2024.jsonl
+$PY db/reports/extract_eps.py build                            # 由 extracted/ 全量重建表
+```
+
+**已知限制（不变）**：剩余约一半研报的 EPS 只在 PDF 里，本路线不覆盖（`no-eps` 22,396 篇）；2 篇 captcha 未抓；页面版式变更后抽取率会下降，重抽即可发现。
