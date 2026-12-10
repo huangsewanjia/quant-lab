@@ -174,6 +174,10 @@ def main(argv: list[str] | None = None) -> int:
     for doc in docs:
         one = check_doc(detail, doc)
         totals["docs"] += 1
+        if one.get("error"):
+            totals["errors"] = totals.get("errors", 0) + 1
+            if len(failures) < 10:
+                failures.append({"info_code": one["info_code"], "problem": one["error"]})
         for value in one.get("values", []):
             totals["values"] += 1
             if value["anchor_ok"]:
@@ -183,8 +187,7 @@ def main(argv: list[str] | None = None) -> int:
             if not (value["anchor_ok"] and value["number_in_raw"]) and len(failures) < 10:
                 failures.append({"info_code": one["info_code"], **value})
         if args.all:
-            checks = []  # keep memory flat; --all reports aggregates only
-            continue
+            continue  # --all reports aggregates only
         checks.append(one)
     if args.all:
         print(
@@ -192,7 +195,8 @@ def main(argv: list[str] | None = None) -> int:
                 {"mode": "all", **totals, "failures": failures}, ensure_ascii=False, indent=2
             )
         )
-        return 0 if totals["anchor_ok"] == totals["values"] == totals["number_in_raw"] else 1
+        clean = totals["anchor_ok"] == totals["values"] == totals["number_in_raw"] and not totals.get("errors")
+        return 0 if clean else 1
     values = [v for c in checks for v in c.get("values", [])]
     payload = {
         "sample": len(checks),

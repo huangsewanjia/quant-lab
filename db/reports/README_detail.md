@@ -206,7 +206,7 @@ rm -rf /srv/share/quantdb/meta/reports/detail
 
 | 工具 | 作用 |
 |---|---|
-| `db/reports/tools/coverage.py` | 从 `progress.jsonl` 折叠覆盖率/失败分类/窗口外计数；`--verify-disk` 抽查回查 `meta.json`。**0.4 s**，替代在 3.6 万篇下 >600 s 超时的 `fetch_detail.py stats` |
+| `db/reports/tools/coverage.py` | 从 `progress.jsonl` 折叠覆盖率/失败分类/窗口外计数（`coverage_pct` 保留三位小数，42,006/42,008 显示 99.995 而不是 100.0）；`--verify-disk` 抽查回查 `meta.json`。实测 **0.4 s**，避免每夜 glob 4 万个 `meta.json` 并与抓取进程争 I/O（`fetch_detail.py stats` 另跑过一次 0.85 s，慢得不稳定，高峰期实测 >600 s） |
 | `db/reports/tools/spot_check.py` | 抽样或 `--all` 全量回验 `raw_text` 锚点与数值；`--sample 3` 给出可粘贴的原文对照 |
 
 **合规记录（如实）**：本单自己的 5 个夜间批（2026-11-25 ~ 12-01）共 15,106 次请求，**窗口外 0**。2026-12-04 ~ 12-10 有 14 个**非本单 cron 起的外部跑批**（`--window all --daily-cap 10000`，改动过的副本），其中 **15,485 次请求落在 22:00–07:00 之外**（12-04 4,999 / 12-05 5,209 / 12-09 2,640 / 12-10 2,637）。这批数据未按原红线产生，授权状态待用户确认；已在本单与父单如实登记，不做隐藏。

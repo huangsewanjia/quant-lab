@@ -47,9 +47,13 @@ def iter_jsonl(path: Path) -> Iterable[dict[str, Any]]:
                 continue
 
 
+SHANGHAI = dt.timezone(dt.timedelta(hours=8))
+
+
 def in_window(stamp: dt.datetime) -> bool:
     """22:00-07:00 Asia/Shanghai (07:00 exclusive)."""
-    return stamp.hour >= WINDOW_START_HOUR or stamp.hour < WINDOW_END_HOUR
+    local = stamp.astimezone(SHANGHAI) if stamp.tzinfo else stamp
+    return local.hour >= WINDOW_START_HOUR or local.hour < WINDOW_END_HOUR
 
 
 def load_worklist(path: Path) -> dict[str, str]:
@@ -72,6 +76,8 @@ def scan_progress(path: Path) -> tuple[dict[str, Any], set[str]]:
     first: dt.datetime | None = None
     last: dt.datetime | None = None
     for rec in iter_jsonl(path):
+        if rec.get("stage") == "probe":
+            continue  # probe pages live under meta/.../probe, they are not detail bodies
         code = rec.get("info_code")
         cls = rec.get("failure_class") or "unknown"
         stamp_raw = rec.get("fetched_at")
@@ -87,6 +93,8 @@ def scan_progress(path: Path) -> tuple[dict[str, Any], set[str]]:
             stamp = dt.datetime.fromisoformat(stamp_raw)
         except ValueError:
             continue
+        if stamp.tzinfo:
+            stamp = stamp.astimezone(SHANGHAI)
         first = stamp if first is None or stamp < first else first
         last = stamp if last is None or stamp > last else last
         if not in_window(stamp):
@@ -146,7 +154,7 @@ def build_report(args: argparse.Namespace) -> dict[str, Any]:
         "should_fetch": len(expected_dates),
         "fetched_ok": len(ok),
         "remaining": len(expected_dates) - len(ok),
-        "coverage_pct": round(100.0 * len(ok) / len(expected_dates), 2) if expected_dates else 0.0,
+        "coverage_pct": round(100.0 * len(ok) / len(expected_dates), 3) if expected_dates else 0.0,
         "by_year_expected": by_year(expected_dates, expected_dates),
         "by_year_fetched": by_year(ok, expected_dates),
         "log": log,

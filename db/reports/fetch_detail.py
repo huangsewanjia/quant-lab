@@ -623,9 +623,12 @@ def cmd_plan(args: argparse.Namespace, paths: DetailPaths) -> dict[str, Any]:
     if all_stocks:
         chosen = systematic_sample(rows, limit) if limit else list(rows)
     else:
-        base = max(1, limit // len(stocks))
-        remainder = max(0, limit - base * len(stocks))
-        quotas = {stock: base + (1 if idx < remainder else 0) for idx, stock in enumerate(stocks)}
+        if limit == 0:
+            quotas = {stock: len(by_stock.get(stock, [])) for stock in stocks}
+        else:
+            base = max(1, limit // len(stocks))
+            remainder = max(0, limit - base * len(stocks))
+            quotas = {stock: base + (1 if idx < remainder else 0) for idx, stock in enumerate(stocks)}
         chosen = []
         for stock in stocks:
             chosen.extend(systematic_sample(by_stock.get(stock, []), quotas[stock]))

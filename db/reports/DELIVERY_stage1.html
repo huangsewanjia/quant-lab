@@ -111,7 +111,7 @@ $PY db/reports/tools/spot_check.py --sample 3 --seed 20261210 # 抽 3 篇，打�
 <p>表里每个值都带两样东西：抽它的那<b>一行原文</b>（<code>raw_text</code>）和这行在正文里的<b>字符偏移</b>（<code>char_offset</code>）。验证只需要重算正文，再按偏移切回来，看是不是同一行。</p>
 <table>
 <tr><th>检查</th><th>方法</th><th>结果</th></tr>
-<tr><td>全量锚点回验</td><td><code>spot_check.py --all</code>：42,006 篇正文逐个解压重算文本，比对 55,693 行</td><td class="ok">55,693 / 55,693 通过，0 失败（6.4 s）</td></tr>
+<tr><td>全量锚点回验</td><td><code>spot_check.py --all</code>：19,539 篇有值正文逐篇解压重算文本，比对 55,693 行（no-eps 的 22,396 篇没有值，不在回验范围）</td><td class="ok">55,693 / 55,693 通过，0 失败（6.4 s）</td></tr>
 <tr><td>数值归属</td><td>同一行的 <code>raw_text</code> 里必须出现该 <code>eps</code> 数字</td><td class="ok">55,693 / 55,693 通过</td></tr>
 <tr><td>随机抽 3 篇人工对照</td><td><code>--sample 3 --seed 20261210</code></td><td class="ok">9 个值全部对上，原文摘录见下</td></tr>
 </table>

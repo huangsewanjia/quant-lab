@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import gzip
+import json
 import sys
 from pathlib import Path
 
@@ -59,3 +60,19 @@ def test_number_forms_cover_trailing_zero_variants():
     assert "1.1" in _number_forms(1.10)
     assert "1.10" in _number_forms(1.1)
     assert any(f in "EPS为1.10元" for f in _number_forms(1.1))
+
+
+def test_missing_body_counts_as_error_and_fails_the_run(tmp_path, capsys, monkeypatch):
+    import db.reports.tools.spot_check as sc
+
+    doc = {
+        "info_code": "AP1",
+        "publish_date": "2024-10-29",
+        "values": [{"fiscal_year": 2024, "eps": 0.78, "raw_text": "x", "char_offset": 0}],
+    }
+    monkeypatch.setattr(sc, "load_all", lambda db: [doc])
+    code = sc.main(["--data-root", str(tmp_path), "--all"])
+    out = json.loads(capsys.readouterr().out)
+    assert out["errors"] == 1
+    assert out["values"] == 0
+    assert code == 1

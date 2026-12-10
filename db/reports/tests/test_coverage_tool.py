@@ -55,7 +55,7 @@ def test_coverage_counts_dedupes_and_flags_out_of_window(tmp_path):
     assert report["should_fetch"] == 3
     assert report["fetched_ok"] == 2  # AP1 retried, AP9 outside the worklist
     assert report["remaining"] == 1
-    assert report["coverage_pct"] == 66.67
+    assert report["coverage_pct"] == 66.667
     assert report["by_year_fetched"] == {"2023": 2}
     assert report["log"]["by_class"] == {"ok": 3, "timeout": 1}
     assert report["log"]["outside_window_by_day"] == {"2026-12-05": 1}
@@ -80,3 +80,42 @@ def test_verify_disk_matches_log_against_archived_meta(tmp_path):
     assert report["disk_check"]["mismatch"] == 1
     assert report["disk_check"]["missing"] == 0
     assert report["disk_check"]["examples"][0]["info_code"] == "AP2"
+
+
+def test_probe_records_are_not_counted_as_fetched(tmp_path):
+    docs = {"AP1": "2023-01-05"}
+    _write(
+        tmp_path,
+        [
+            {"info_code": "AP1", "failure_class": "ok", "fetched_at": "2026-11-26T22:30:00+08:00", "stage": "probe"},
+            {"info_code": "AP1", "failure_class": "captcha", "fetched_at": "2026-11-27T02:30:00+08:00"},
+        ],
+        docs,
+    )
+    report = build_report(_args(tmp_path))
+    assert report["fetched_ok"] == 0
+    assert report["log"]["attempts"] == 1
+    assert report["log"]["by_class"] == {"captcha": 1}
+
+
+def test_window_check_uses_shanghai_time_for_utc_stamps(tmp_path):
+    docs = {"AP1": "2023-01-05"}
+    _write(
+        tmp_path,
+        [{"info_code": "AP1", "failure_class": "ok", "fetched_at": "2026-12-05T14:00:00+00:00"}],  # 22:00 CST
+        docs,
+    )
+    report = build_report(_args(tmp_path))
+    assert report["log"]["outside_window_by_day"] == {}
+
+
+def test_coverage_pct_keeps_three_decimals(monkeypatch):
+    import db.reports.tools.coverage as cov
+
+    codes = {f"AP{i}": "2023-01-05" for i in range(42008)}
+    ok = set(list(codes)[:42006])
+    monkeypatch.setattr(cov, "load_worklist", lambda path: codes)
+    monkeypatch.setattr(cov, "scan_progress", lambda path: ({"attempts": 42006, "by_class": {"ok": 42006}}, ok))
+    report = cov.build_report(_args(tmp_path := __import__("pathlib").Path("/nonexistent")))
+    assert report["fetched_ok"] == 42006
+    assert report["coverage_pct"] == 99.995

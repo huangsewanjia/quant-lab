@@ -704,3 +704,15 @@ def test_plan_named_stocks_keeps_the_per_stock_quota(tmp_path):
     assert payload["by_stock"] == {"600519": 5, "300750": 5}  # available, not chosen
     chosen = [json.loads(line)["stock_code"] for line in Path(payload["worklist"]).read_text(encoding="utf-8").splitlines()]
     assert chosen.count("600519") == 3 and chosen.count("300750") == 3
+
+
+def test_plan_named_stocks_limit_zero_means_every_row(tmp_path):
+    paths = _paths(tmp_path)
+    rows = []
+    for stock in ("600519", "300750"):
+        for i in range(4):
+            rows.append((f"{stock}-{i}", stock, f"{stock}.SZ", "x", "券商", dt.date(2023, 1, 1) + dt.timedelta(days=i), 2023, 2024, 2025, "e"))
+    _seed_report_meta(paths, rows)
+    payload = fd.cmd_plan(_plan_args(tmp_path, stocks="600519,300750", limit=0), paths)
+    assert payload["rows_selected"] == 8
+    assert payload["quota_by_stock"] == {"600519": 4, "300750": 4}
