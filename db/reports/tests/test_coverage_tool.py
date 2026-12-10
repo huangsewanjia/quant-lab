@@ -87,7 +87,7 @@ def test_probe_records_are_not_counted_as_fetched(tmp_path):
     _write(
         tmp_path,
         [
-            {"info_code": "AP1", "failure_class": "ok", "fetched_at": "2026-11-26T22:30:00+08:00", "stage": "probe"},
+            {"info_code": "AP1", "failure_class": "ok", "fetched_at": "2026-11-26T10:00:00+08:00", "stage": "probe"},
             {"info_code": "AP1", "failure_class": "captcha", "fetched_at": "2026-11-27T02:30:00+08:00"},
         ],
         docs,
@@ -96,6 +96,7 @@ def test_probe_records_are_not_counted_as_fetched(tmp_path):
     assert report["fetched_ok"] == 0
     assert report["log"]["attempts"] == 1
     assert report["log"]["by_class"] == {"captcha": 1}
+    assert report["log"]["outside_window_by_day"] == {}  # the probe record was daytime, still excluded
 
 
 def test_window_check_uses_shanghai_time_for_utc_stamps(tmp_path):

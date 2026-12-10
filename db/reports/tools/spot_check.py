@@ -170,12 +170,12 @@ def main(argv: list[str] | None = None) -> int:
     detail = root / "raw/reports/detail"
     checks = []
     failures: list[dict[str, Any]] = []
-    totals = {"docs": 0, "values": 0, "anchor_ok": 0, "number_in_raw": 0}
+    totals = {"docs": 0, "values": 0, "anchor_ok": 0, "number_in_raw": 0, "errors": 0}
     for doc in docs:
         one = check_doc(detail, doc)
         totals["docs"] += 1
         if one.get("error"):
-            totals["errors"] = totals.get("errors", 0) + 1
+            totals["errors"] += 1
             if len(failures) < 10:
                 failures.append({"info_code": one["info_code"], "problem": one["error"]})
         for value in one.get("values", []):
@@ -195,11 +195,12 @@ def main(argv: list[str] | None = None) -> int:
                 {"mode": "all", **totals, "failures": failures}, ensure_ascii=False, indent=2
             )
         )
-        clean = totals["anchor_ok"] == totals["values"] == totals["number_in_raw"] and not totals.get("errors")
+        clean = totals["anchor_ok"] == totals["values"] == totals["number_in_raw"] and not totals["errors"]
         return 0 if clean else 1
     values = [v for c in checks for v in c.get("values", [])]
     payload = {
         "sample": len(checks),
+        "errors": totals["errors"],
         "values": len(values),
         "anchor_ok": sum(1 for v in values if v["anchor_ok"]),
         "number_in_raw": sum(1 for v in values if v["number_in_raw"]),
@@ -207,7 +208,8 @@ def main(argv: list[str] | None = None) -> int:
         "checks": checks,
     }
     print(json.dumps(payload, ensure_ascii=False, indent=2))
-    return 0 if payload["anchor_ok"] == payload["values"] == payload["number_in_raw"] else 1
+    clean = payload["anchor_ok"] == payload["values"] == payload["number_in_raw"] and not payload["errors"]
+    return 0 if clean else 1
 
 
 if __name__ == "__main__":

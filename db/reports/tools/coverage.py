@@ -51,9 +51,8 @@ SHANGHAI = dt.timezone(dt.timedelta(hours=8))
 
 
 def in_window(stamp: dt.datetime) -> bool:
-    """22:00-07:00 Asia/Shanghai (07:00 exclusive)."""
-    local = stamp.astimezone(SHANGHAI) if stamp.tzinfo else stamp
-    return local.hour >= WINDOW_START_HOUR or local.hour < WINDOW_END_HOUR
+    """22:00-07:00 Asia/Shanghai (07:00 exclusive); the caller feeds local time."""
+    return stamp.hour >= WINDOW_START_HOUR or stamp.hour < WINDOW_END_HOUR
 
 
 def load_worklist(path: Path) -> dict[str, str]:

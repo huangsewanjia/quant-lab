@@ -76,3 +76,18 @@ def test_missing_body_counts_as_error_and_fails_the_run(tmp_path, capsys, monkey
     assert out["errors"] == 1
     assert out["values"] == 0
     assert code == 1
+
+
+def test_sample_mode_missing_body_also_fails(tmp_path, capsys, monkeypatch):
+    import db.reports.tools.spot_check as sc
+
+    doc = {
+        "info_code": "AP1",
+        "publish_date": "2024-10-29",
+        "values": [{"fiscal_year": 2024, "eps": 0.78, "raw_text": "x", "char_offset": 0}],
+    }
+    monkeypatch.setattr(sc, "load_sample", lambda db, n, seed: [doc])
+    code = sc.main(["--data-root", str(tmp_path), "--sample", "1"])
+    out = json.loads(capsys.readouterr().out)
+    assert out["errors"] == 1
+    assert code == 1
