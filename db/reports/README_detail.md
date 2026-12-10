@@ -202,6 +202,8 @@ rm -rf /srv/share/quantdb/meta/reports/detail
 
 **版本一致性**：收口重抽前先快照旧表（`pre-rebuild-20261210.json`，55,693 行），按最终规则全量重抽后比对 `changed 0 / missing 0 / new 0`，仅 `extract_version` 由 `2026-11-25-p1-extract` 统一改为 `2026-11-26-p1-extract-r2`。
 
+**代码改动范围**：`git diff --stat origin/main...c3b458c` = **17 个文件 / +6,280 行**（`db/reports/` 下 16 个 + `.gitignore` 4 行；版权原文不进 public 仓库）。测试：**110 passed + 1 skipped**（未设 `LIGHTPANDA_BIN` 时跳过真实引擎用例），设置后 **111 passed**。
+
 **工具**（只读，不联网）：
 
 | 工具 | 作用 |
@@ -223,5 +225,9 @@ $PY db/reports/extract_eps.py extract \
   --worklist /srv/share/quantdb/meta/reports/detail/worklist-full-2023-2024.jsonl
 $PY db/reports/extract_eps.py build                            # 由 extracted/ 全量重建表
 ```
+
+**无值篇目的口径（2026-12-10 验收复核后订正）**：42,006 篇已抓正文里 22,467 篇没有产出值，但不是「正文都没写 EPS」——按验收方逐篇解压扫描：**1,880 篇正文含 `EPS`/`每股收益` 且 50 字内有数字**（年份链或数值个数对不上，按规则保守不产出）、**57 篇只提关键词没有数值**、**20,530 篇**才是正文完全没有 EPS 字样。我自己用「切 `#ctx-content` 后的正文 + 关键词后 50 字符内出现数字」口径复算得 1,789 / 31 / 20,647，与验收口径的差异来自扫描范围（整页 HTML vs 正文容器）与窗口取法，结论一致：**约 8% 的无值篇目是规则保守跳过，不是原文缺失**。
+
+**等待记录（订正）**：`runs/` 下 35 个 run 摘要的 `pacing.waits` 求和为 **42,244 条**（中位 3.986 s、上限 4.998 s）。其中 14 对是同一 run 的重复拷贝（`<ts>.json` 与包装脚本另存的 `fetch-<ts>-bN.json`，`run_id` 与 `started_at` 相同），按去重后的 21 个 run 计为 26,224 条；两种口径的间隔分布一致。
 
 **已知限制（不变）**：剩余约一半研报的 EPS 只在 PDF 里，本路线不覆盖（`no-eps` 22,396 篇）；2 篇 captcha 未抓；页面版式变更后抽取率会下降，重抽即可发现。
